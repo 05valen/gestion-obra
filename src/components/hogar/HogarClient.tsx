@@ -35,9 +35,57 @@ import {
 import {
   ArrowLeftRight, CalendarCheck, Check, Download, Home, Pencil, Plus, Trash2, Wallet,
 } from "lucide-react";
-
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/** Liquidación del mes para repartir a medias entre Valentina y Daniel */
+function liquidacionHogarPDF(mes: string, gastos: GastoHogar[], pagoVal: number, pagoDan: number) {
+  const doc = new jsPDF();
+  const fecha = new Date().toLocaleDateString("es-CO");
+  const total = gastos.reduce((s, g) => s + g.monto, 0);
+  const saldoMedias = total / 2 - pagoDan;
+
+  doc.setFontSize(16);
+  doc.setTextColor(30, 30, 30);
+  doc.text(`LIQUIDACIÓN GASTOS DEL HOGAR — ${mes.toUpperCase()}`, 14, 18);
+  doc.setFontSize(9);
+  doc.setTextColor(120, 120, 120);
+  doc.text(`Generado: ${fecha}`, 14, 25);
+
+  autoTable(doc, {
+    startY: 32,
+    head: [["Fecha", "Descripción", "Categoría", "Pagó", "Monto"]],
+    body: gastos.map((g) => [
+      formatFecha(g.fecha),
+      g.descripcion,
+      categoriaHogarLabel[g.categoria] ?? g.categoria,
+      g.pagado_por,
+      COP(g.monto),
+    ]),
+    foot: [
+      ["", "", "", "TOTAL", COP(total)],
+      ["", "", "", "Pagó Valentina", COP(pagoVal)],
+      ["", "", "", "Pagó Daniel", COP(pagoDan)],
+      ["", "", "", "Mitad de cada uno", COP(total / 2)],
+      ["", "", "",
+        Math.abs(saldoMedias) < 1 ? "A paz y salvo" : saldoMedias > 0 ? "Daniel debe a Valentina" : "Valentina debe a Daniel",
+        Math.abs(saldoMedias) < 1 ? "—" : COP(Math.abs(saldoMedias))],
+    ],
+    theme: "striped",
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+    footStyles: { fillColor: [245, 245, 245], textColor: 30, fontStyle: "bold" },
+    columnStyles: { 4: { halign: "right" } },
+    margin: { left: 14, right: 14 },
+  });
+
+  doc.setFontSize(8);
+  doc.setTextColor(150, 150, 150);
+  doc.text("Documento generado por Gestión de Obra", 14, 290);
+  doc.save(`liquidacion-hogar-${mes.replace(/\s+/g, "-")}.pdf`);
+}
 
 export default function HogarClient({
   initialGastos,
@@ -197,6 +245,12 @@ export default function HogarClient({
                   <option value="Valentina">Valentina</option>
                   <option value="Daniel">Daniel</option>
                 </select>
+                <Button variant="outline" size="sm" disabled={gastosDelMes.length === 0}
+                  className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+                  onClick={() => liquidacionHogarPDF(mesGastos ? mesLabel(mesGastos) : "todos", gastosDelMes, pagoVal, pagoDan)}
+                >
+                  <Download size={14} className="mr-2" /> Liquidación
+                </Button>
                 <Button variant="outline" size="sm" disabled={gastosFiltrados.length === 0}
                   className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
                   onClick={() =>

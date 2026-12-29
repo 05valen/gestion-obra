@@ -6,8 +6,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
 import { CreditoResumen, PagoCredito } from "@/types";
+import { amortizar, CreditoData, normCredito, PagoCalc, tasaMensual } from "@/lib/creditos";
 import { creditoSchema, pagoCreditoSchema, parseForInsert } from "@/lib/schemas";
 import { COP, formatFecha, hoyLocal } from "@/lib/format";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { toast } from "@/lib/toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +24,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  ChevronDown, ChevronRight, Landmark, Pencil, Plus, Trash2,
+  ChevronDown, ChevronRight, Download, Landmark, Pencil, Plus, Trash2,
 } from "lucide-react";
 
 type Props = {
@@ -29,52 +32,69 @@ type Props = {
   initialPagos: PagoCredito[];
 };
 
-/** La vista devuelve columnas anulables; se normalizan una sola vez */
-type CreditoData = {
-  id: string;
-  titular: string;
-  entidad: string | null;
-  descripcion: string;
-  monto: number;
-  tasa_anual: number;
-  cuota_mensual: number;
-  total_cuotas: number;
-  fecha_inicio: string;
-  cuotas_pagadas: number;
-  total_pagado: number;
-};
+/** Estado de cuenta del crédito: pagos reales con capital/interés + saldo */
+function extractoCreditoPDF(c: CreditoData, calc: PagoCalc[]) {
+  const doc = new jsPDF();
+  const fecha = new Date().toLocaleDateString("es-CO");
+  const reales = calc.filter((p) => !p.proyectado);
+  const capitalPagado = reales.reduce((s, p) => s + p.capital, 0);
+  const interesPagado = reales.reduce((s, p) => s + p.interes, 0);
+  const interesProyectado = calc.filter((p) => p.proyectado).reduce((s, p) => s + p.interes, 0);
+  const saldo = reales.length > 0 ? reales[reales.length - 1].saldo : c.monto;
 
-const normCredito = (c: CreditoResumen): CreditoData => ({
-  id: c.id ?? "",
-  titular: c.titular ?? "",
-  entidad: c.entidad,
-  descripcion: c.descripcion ?? "",
-  monto: c.monto ?? 0,
-  tasa_anual: c.tasa_anual ?? 0,
-  cuota_mensual: c.cuota_mensual ?? 0,
-  total_cuotas: c.total_cuotas ?? 0,
-  fecha_inicio: c.fecha_inicio ?? "",
-  cuotas_pagadas: c.cuotas_pagadas ?? 0,
-  total_pagado: c.total_pagado ?? 0,
-});
+  doc.setFontSize(16);
+  doc.setTextColor(30, 30, 30);
+  doc.text("ESTADO DE CUENTA — CRÉDITO", 14, 18);
+  doc.setFontSize(9);
+  doc.setTextColor(120, 120, 120);
+  doc.text(`Generado: ${fecha}`, 14, 25);
 
-type PagoCalc = PagoCredito & { interes: number; capital: number; saldo: number };
+  autoTable(doc, {
+    startY: 32,
+    head: [["Concepto", "Detalle"]],
+    body: [
+      ["Titular", c.titular],
+      ["Entidad", c.entidad ?? "—"],
+      ["Descripción", c.descripcion],
+      ["Monto prestado", COP(c.monto)],
+      ["Tasa", `${c.tasa_anual}% E.A. (${(tasaMensual(c.tasa_anual) * 100).toFixed(2)}% mensual)`],
+      ["Cuota mensual", `${COP(c.cuota_mensual)} × ${c.total_cuotas} cuotas`],
+      ["Fecha de inicio", formatFecha(c.fecha_inicio)],
+    ],
+    theme: "grid",
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+    columnStyles: { 0: { fontStyle: "bold", cellWidth: 45 } },
+    margin: { left: 14, right: 14 },
+  });
 
-/** Tasa mensual equivalente a la tasa efectiva anual */
-const tasaMensual = (tasaAnual: number) => Math.pow(1 + tasaAnual / 100, 1 / 12) - 1;
+  autoTable(doc, {
+    startY: (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
+    head: [["#", "Fecha", "Pagado", "Interés", "Capital", "Saldo"]],
+    body: reales.length === 0
+      ? [["—", "—", "Sin cuotas pagadas", "—", "—", COP(c.monto)]]
+      : reales.map((p, i) => [
+          String(i + 1), formatFecha(p.fecha), COP(p.monto),
+          COP(Math.round(p.interes)), COP(Math.round(p.capital)), COP(Math.round(p.saldo)),
+        ]),
+    foot: [
+      ["", "", "", "Intereses pagados", COP(Math.round(interesPagado)), ""],
+      ["", "", "", "Capital pagado", COP(Math.round(capitalPagado)), ""],
+      ["", "", "", "SALDO PENDIENTE", COP(Math.round(saldo)), ""],
+      ["", "", "", "Interés por pagar (proy.)", COP(Math.round(interesProyectado)), ""],
+    ],
+    theme: "striped",
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+    footStyles: { fillColor: [245, 245, 245], textColor: 30, fontStyle: "bold" },
+    columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" } },
+    margin: { left: 14, right: 14 },
+  });
 
-/** Amortización francesa: cada pago cubre primero interés del saldo, el resto va a capital */
-function amortizar(credito: CreditoData, pagos: PagoCredito[]): PagoCalc[] {
-  const tm = tasaMensual(credito.tasa_anual);
-  let saldo = credito.monto;
-  return [...pagos]
-    .sort((a, b) => (a.fecha ?? "").localeCompare(b.fecha ?? "") || a.created_at.localeCompare(b.created_at))
-    .map((p) => {
-      const interes = saldo * tm;
-      const capital = Math.min(Math.max(0, p.monto - interes), saldo);
-      saldo = Math.max(0, saldo - capital);
-      return { ...p, interes, capital, saldo };
-    });
+  doc.setFontSize(8);
+  doc.setTextColor(150, 150, 150);
+  doc.text("Documento generado por Gestión de Obra", 14, 290);
+  doc.save(`credito-${c.titular.toLowerCase().replace(/\s+/g, "-")}-${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
 export default function CreditosClient({ initialCreditos, initialPagos }: Props) {
@@ -107,13 +127,15 @@ export default function CreditosClient({ initialCreditos, initialPagos }: Props)
   }
 
   const detalle = creditos.map((c) => {
-    const calc = amortizar(c, pagos.filter((p) => p.credito_id === c.id));
+    const reales = amortizar(c, pagos.filter((p) => p.credito_id === c.id));
+    const completo = amortizar(c, pagos.filter((p) => p.credito_id === c.id), true);
     return {
       credito: c,
-      calc,
-      capitalPagado: calc.reduce((s, p) => s + p.capital, 0),
-      interesPagado: calc.reduce((s, p) => s + p.interes, 0),
-      saldo: calc.length > 0 ? calc[calc.length - 1].saldo : c.monto,
+      calc: completo,
+      capitalPagado: reales.reduce((s, p) => s + p.capital, 0),
+      interesPagado: reales.reduce((s, p) => s + p.interes, 0),
+      interesRestante: completo.filter((p) => p.proyectado).reduce((s, p) => s + p.interes, 0),
+      saldo: reales.length > 0 ? reales[reales.length - 1].saldo : c.monto,
     };
   });
 
@@ -183,11 +205,11 @@ export default function CreditosClient({ initialCreditos, initialPagos }: Props)
 }
 
 function CreditoCard({
-  detalle: { credito: c, calc, capitalPagado, interesPagado, saldo },
+  detalle: { credito: c, calc, capitalPagado, interesPagado, interesRestante, saldo },
   onRefresh,
   onEliminar,
 }: {
-  detalle: { credito: CreditoData; calc: PagoCalc[]; capitalPagado: number; interesPagado: number; saldo: number };
+  detalle: { credito: CreditoData; calc: PagoCalc[]; capitalPagado: number; interesPagado: number; interesRestante: number; saldo: number };
   onRefresh: () => void;
   onEliminar: (tabla: "creditos" | "pagos_credito", id: string, desc: string) => void;
 }) {
@@ -195,6 +217,7 @@ function CreditoCard({
   const tm = tasaMensual(c.tasa_anual);
   const pagado = saldo <= 0.5;
   const pct = c.monto > 0 ? Math.min((capitalPagado / c.monto) * 100, 100) : 0;
+  const cuotasPagadas = calc.filter((p) => !p.proyectado).length;
 
   return (
     <Card className="bg-zinc-900 border-zinc-800">
@@ -211,11 +234,14 @@ function CreditoCard({
                 {pagado && <Badge className="bg-green-700 text-white">Pagado</Badge>}
               </div>
               <p className="text-xs text-zinc-500 mt-0.5">
-                {formatFecha(c.fecha_inicio)} · {calc.length}/{c.total_cuotas} cuotas · cuota {COP(c.cuota_mensual)}
+                {formatFecha(c.fecha_inicio)} · {cuotasPagadas}/{c.total_cuotas} cuotas · cuota {COP(c.cuota_mensual)}
               </p>
             </div>
           </button>
           <div className="flex items-center gap-3 shrink-0">
+            <button onClick={() => extractoCreditoPDF(c, calc)} className="text-zinc-600 hover:text-yellow-400 transition-colors" title="Extracto PDF">
+              <Download size={15} />
+            </button>
             {!pagado && <PagoCreditoDialog credito={c} onSaved={onRefresh} />}
             <CreditoDialog credito={c} onSaved={onRefresh} />
             <button onClick={() => onEliminar("creditos", c.id, c.descripcion)} className="text-zinc-600 hover:text-red-400 transition-colors">
@@ -224,7 +250,7 @@ function CreditoCard({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
           <div>
             <p className="text-xs text-zinc-500">Prestado</p>
             <p className="text-white font-medium">{COP(c.monto)}</p>
@@ -236,6 +262,10 @@ function CreditoCard({
           <div>
             <p className="text-xs text-zinc-500">A capital / intereses</p>
             <p className="font-medium"><span className="text-green-400">{COP(capitalPagado)}</span> <span className="text-zinc-500">/</span> <span className="text-red-400">{COP(interesPagado)}</span></p>
+          </div>
+          <div>
+            <p className="text-xs text-zinc-500">Interés por pagar</p>
+            <p className="text-red-300 font-medium">{COP(Math.round(interesRestante))} <span className="text-zinc-500 text-[10px]">proy.</span></p>
           </div>
           <div>
             <p className="text-xs text-zinc-500">Saldo</p>
@@ -266,23 +296,27 @@ function CreditoCard({
                 </TableHeader>
                 <TableBody>
                   {calc.map((p, i) => (
-                    <TableRow key={p.id} className="border-zinc-800/50">
+                    <TableRow key={p.id} className={p.proyectado ? "border-zinc-800/50 opacity-50" : "border-zinc-800/50"}>
                       <TableCell className="text-zinc-500">{i + 1}</TableCell>
                       <TableCell className="text-zinc-400 whitespace-nowrap">
                         {formatFecha(p.fecha)}
-                        {p.nota && <span className="text-zinc-600 text-xs block">{p.nota}</span>}
+                        {p.proyectado
+                          ? <span className="text-zinc-600 text-xs block italic">proyección</span>
+                          : p.nota && <span className="text-zinc-600 text-xs block">{p.nota}</span>}
                       </TableCell>
                       <TableCell className="text-white text-right">{COP(p.monto)}</TableCell>
                       <TableCell className="text-red-400 text-right">{COP(Math.round(p.interes))}</TableCell>
                       <TableCell className="text-green-400 text-right">{COP(Math.round(p.capital))}</TableCell>
                       <TableCell className="text-zinc-300 text-right">{COP(Math.round(p.saldo))}</TableCell>
                       <TableCell>
-                        <div className="flex items-center justify-end gap-3">
-                          <PagoCreditoDialog credito={c} pago={p} onSaved={onRefresh} />
-                          <button onClick={() => onEliminar("pagos_credito", p.id, `pago de ${COP(p.monto)}`)} className="text-zinc-600 hover:text-red-400 transition-colors">
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                        {!p.proyectado && (
+                          <div className="flex items-center justify-end gap-3">
+                            <PagoCreditoDialog credito={c} pago={p} onSaved={onRefresh} />
+                            <button onClick={() => onEliminar("pagos_credito", p.id, `pago de ${COP(p.monto)}`)} className="text-zinc-600 hover:text-red-400 transition-colors">
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

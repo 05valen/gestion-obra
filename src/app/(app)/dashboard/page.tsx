@@ -1,11 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
 import DashboardClient, { Movimiento } from "@/components/dashboard/DashboardClient";
 import { categoriaHogarLabel } from "@/lib/schemas";
+import { amortizar, normCredito } from "@/lib/creditos";
+import { mesActual } from "@/lib/format";
 
 export default async function DashboardPage() {
   const supabase = await createClient();
 
-  const [resumen, obras, materiales, gastosAdmin, nomina, pagosProv, ingresos, transf, gastosHogar] =
+  const [resumen, obras, materiales, gastosAdmin, nomina, pagosProv, ingresos, transf, gastosHogar, deudas, creditos, pagosCredito] =
     await Promise.all([
       supabase.from("v_resumen_obra").select("*"),
       supabase.from("obras").select("id, nombre").order("nombre"),
@@ -15,7 +17,10 @@ export default async function DashboardPage() {
       supabase.from("pagos_proveedor").select("obra_id, fecha_pago, monto"),
       supabase.from("ingresos").select("obra_id, contexto, fecha, monto"),
       supabase.from("transferencias_internas").select("obra_id, direccion, fecha, monto"),
-      supabase.from("gastos_hogar").select("fecha, monto, categoria"),
+      supabase.from("gastos_hogar").select("fecha, monto, categoria, pagado_por"),
+      supabase.from("v_deudas_saldos").select("tipo, saldo_pendiente"),
+      supabase.from("v_creditos_resumen").select("*"),
+      supabase.from("pagos_credito").select("*"),
     ]);
 
   const movimientos: Movimiento[] = [];
@@ -64,6 +69,37 @@ export default async function DashboardPage() {
       categoria: categoriaHogarLabel[g.categoria] ?? g.categoria, obra_id: null,
     });
 
+  // Obligaciones: deudas, créditos (saldo por amortización) y liquidación hogar del mes
+  const deudaMeDeben = (deudas.data ?? [])
+    .filter((d) => d.tipo === "me_deben")
+    .reduce((s, d) => s + Math.max(0, d.saldo_pendiente ?? 0), 0);
+  const deudaLeDebo = (deudas.data ?? [])
+    .filter((d) => d.tipo === "le_debo")
+    .reduce((s, d) => s + Math.max(0, d.saldo_pendiente ?? 0), 0);
+
+  const { anio, mes } = mesActual();
+  const esDelMes = (f: string | null) => f?.startsWith(`${anio}-${String(mes).padStart(2, "0")}`);
+  const pagoValMes = (gastosHogar.data ?? []).filter((g) => esDelMes(g.fecha) && g.pagado_por === "Valentina").reduce((s, g) => s + g.monto, 0);
+  const pagoDanMes = (gastosHogar.data ?? []).filter((g) => esDelMes(g.fecha) && g.pagado_por === "Daniel").reduce((s, g) => s + g.monto, 0);
+  const totalHogarMes = pagoValMes + pagoDanMes;
+  const saldoDaniel = totalHogarMes > 0 ? totalHogarMes / 2 - pagoDanMes : 0;
+
+  let creditosSaldo = 0;
+  let creditosIntereses = 0;
+  for (const c of (creditos.data ?? []).map(normCredito)) {
+    const calc = amortizar(c, (pagosCredito.data ?? []).filter((p) => p.credito_id === c.id));
+    creditosSaldo += calc.length > 0 ? calc[calc.length - 1].saldo : c.monto;
+    creditosIntereses += calc.reduce((s, p) => s + p.interes, 0);
+  }
+
+  const obligaciones = {
+    meDeben: deudaMeDeben,
+    leDebo: deudaLeDebo,
+    creditosSaldo,
+    creditosIntereses,
+    daniel: saldoDaniel,
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -74,6 +110,7 @@ export default async function DashboardPage() {
         resumen={resumen.data ?? []}
         obras={obras.data ?? []}
         movimientos={movimientos}
+        obligaciones={obligaciones}
       />
     </div>
   );

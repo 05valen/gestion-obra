@@ -30,6 +30,15 @@ export type Movimiento = {
 
 type Contexto = "obra" | "hogar" | "consolidado";
 
+export type Obligaciones = {
+  meDeben: number;
+  leDebo: number;
+  creditosSaldo: number;
+  creditosIntereses: number;
+  /** >0: Daniel le debe a Valentina · <0: Valentina le debe a Daniel */
+  daniel: number;
+};
+
 const PIE_COLORS = ["#eab308", "#3b82f6", "#22c55e", "#a855f7", "#f97316", "#ef4444", "#14b8a6", "#e879f9", "#94a3b8", "#facc15"];
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
@@ -58,10 +67,12 @@ export default function DashboardClient({
   resumen,
   obras,
   movimientos,
+  obligaciones,
 }: {
   resumen: ResumenObra[];
   obras: Pick<Obra, "id" | "nombre">[];
   movimientos: Movimiento[];
+  obligaciones: Obligaciones;
 }) {
   const [contexto, setContexto] = useState<Contexto>("obra");
   const [obraId, setObraId] = useState<string>(obras[0]?.id ?? "todas");
@@ -212,6 +223,48 @@ export default function DashboardClient({
           </Card>
         )}
       </div>
+
+      {/* Obligaciones */}
+      {(obligaciones.meDeben > 0 || obligaciones.leDebo > 0 || obligaciones.creditosSaldo > 0 || obligaciones.daniel !== 0) && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {obligaciones.creditosSaldo > 0 && (
+            <Card className="bg-zinc-900 border-zinc-800">
+              <CardContent className="py-3 px-4">
+                <p className="text-xs text-zinc-500">Saldo créditos</p>
+                <p className="text-lg font-bold text-yellow-400">{COP(Math.round(obligaciones.creditosSaldo))}</p>
+                <p className="text-[10px] text-zinc-600">intereses pagados: {COP(Math.round(obligaciones.creditosIntereses))}</p>
+              </CardContent>
+            </Card>
+          )}
+          {obligaciones.meDeben > 0 && (
+            <Card className="bg-zinc-900 border-zinc-800">
+              <CardContent className="py-3 px-4">
+                <p className="text-xs text-zinc-500">Me deben</p>
+                <p className="text-lg font-bold text-green-400">{COP(obligaciones.meDeben)}</p>
+              </CardContent>
+            </Card>
+          )}
+          {obligaciones.leDebo > 0 && (
+            <Card className="bg-zinc-900 border-zinc-800">
+              <CardContent className="py-3 px-4">
+                <p className="text-xs text-zinc-500">Le debo</p>
+                <p className="text-lg font-bold text-red-400">{COP(obligaciones.leDebo)}</p>
+              </CardContent>
+            </Card>
+          )}
+          {obligaciones.daniel !== 0 && (
+            <Card className="bg-zinc-900 border-zinc-800">
+              <CardContent className="py-3 px-4">
+                <p className="text-xs text-zinc-500">Hogar a medias (mes)</p>
+                <p className={`text-lg font-bold ${obligaciones.daniel > 0 ? "text-yellow-400" : "text-blue-400"}`}>
+                  {COP(Math.abs(obligaciones.daniel))}
+                </p>
+                <p className="text-[10px] text-zinc-600">{obligaciones.daniel > 0 ? "Daniel me debe" : "Le debo a Daniel"}</p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
 
       {/* Barra de presupuesto */}
       {contexto === "obra" && resumenObra?.presupuesto_total ? (
