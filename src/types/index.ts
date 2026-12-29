@@ -1,77 +1,31 @@
-export type Obra = {
-  id: string;
-  nombre: string;
-  direccion: string | null;
-  presupuesto_total: number | null;
-  fecha_inicio: string | null;
-  created_at: string;
-};
+import type { Database } from "./database.types";
 
-export type Proveedor = {
-  id: string;
-  nombre: string;
-  contacto: string | null;
-  ciudad: string | null;
-  created_at: string;
-};
+type Tables = Database["public"]["Tables"];
+type Views = Database["public"]["Views"];
 
-export type Material = {
-  id: string;
-  obra_id: string;
-  proveedor_id: string | null;
-  nombre: string;
-  cantidad: number;
-  precio_unitario: number;
-  fecha_compra: string | null;
-  factura_a: string | null;
-  created_at: string;
-  proveedores?: Proveedor;
-};
+export type Obra = Tables["obras"]["Row"];
+export type Proveedor = Tables["proveedores"]["Row"];
+export type GastoAdmin = Tables["gastos_admin"]["Row"];
+export type Personal = Tables["personal"]["Row"];
+export type NominaPago = Tables["nomina_pagos"]["Row"];
+export type AvanceObra = Tables["avance_obra"]["Row"];
+export type Ingreso = Tables["ingresos"]["Row"];
+export type Transferencia = Tables["transferencias_internas"]["Row"];
+export type GastoHogar = Tables["gastos_hogar"]["Row"];
+export type GastoRecurrente = Tables["gastos_recurrentes"]["Row"];
+export type PresupuestoHogar = Tables["presupuestos_hogar"]["Row"];
+export type PagoProveedor = Tables["pagos_proveedor"]["Row"];
 
-export type GastoAdmin = {
-  id: string;
-  obra_id: string;
-  descripcion: string;
-  categoria: "papeleria" | "notaria" | "transporte" | "alimentacion" | "combustible" | "otro";
-  monto: number;
-  fecha: string | null;
-  created_at: string;
-};
+export type ResumenObra = Views["v_resumen_obra"]["Row"];
+export type ProveedorSaldo = Views["v_proveedor_saldos"]["Row"];
+export type PersonalSaldo = Views["v_personal_saldos"]["Row"];
 
-export type Personal = {
-  id: string;
-  obra_id: string;
-  nombre: string;
-  rol: "oficial" | "maestro_obra" | "contratista" | "otro";
-  presupuesto_inicial: number | null;
-  created_at: string;
+export type Material = Tables["materiales"]["Row"] & {
+  proveedores?: Pick<Proveedor, "nombre"> | null;
 };
 
 export type NominaEstado = Personal & {
   total_pagado: number;
   saldo_pendiente: number;
   pagos: NominaPago[];
-};
-
-export type NominaPago = {
-  id: string;
-  personal_id: string;
-  obra_id: string;
-  fecha_pago: string;
-  monto: number;
-  trabajo_realizado: string | null;
-  periodo_desde: string | null;
-  periodo_hasta: string | null;
-  created_at: string;
-  personal?: Personal;
-};
-
-export type AvanceObra = {
-  id: string;
-  obra_id: string;
-  porcentaje_avance: number;
-  descripcion: string | null;
-  fotos: string[] | null;
-  fecha: string;
-  created_at: string;
 };

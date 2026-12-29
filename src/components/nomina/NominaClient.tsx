@@ -30,6 +30,7 @@ import {
 import { Download, Plus, ChevronDown, ChevronRight, Banknote } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { COP, formatFecha } from "@/lib/format";
 
 const pagoSchema = z.object({
   fecha_pago: z.string().min(1, "Requerido"),
@@ -40,9 +41,6 @@ const pagoSchema = z.object({
 });
 type PagoFormInput = z.input<typeof pagoSchema>;
 type PagoFormOutput = z.output<typeof pagoSchema>;
-
-const COP = (n: number) =>
-  new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n);
 
 function estadoBadge(estado: NominaEstado) {
   if (!estado.presupuesto_inicial) return <Badge variant="outline" className="text-zinc-400">Sin presupuesto</Badge>;
@@ -87,7 +85,7 @@ function downloadPDF(estados: NominaEstado[]) {
   });
 
   // Estado por trabajador
-  const afterSummary = (doc as any).lastAutoTable.finalY + 10;
+  const afterSummary = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10;
   doc.setFontSize(11);
   doc.text("Estado de cuenta por trabajador", 14, afterSummary);
 
@@ -102,7 +100,7 @@ function downloadPDF(estados: NominaEstado[]) {
         : "Parcial";
       return [
         e.nombre,
-        e.rol.replace("_", " "),
+        (e.rol ?? "").replace("_", " "),
         COP(e.presupuesto_inicial ?? 0),
         COP(e.total_pagado),
         COP(e.saldo_pendiente),
@@ -130,13 +128,13 @@ function downloadPDF(estados: NominaEstado[]) {
     doc.text(`Detalle de pagos — ${e.nombre}`, 14, 18);
     doc.setFontSize(9);
     doc.setTextColor(120, 120, 120);
-    doc.text(`${e.rol.replace("_", " ")} · Presupuesto: ${COP(e.presupuesto_inicial ?? 0)} · Saldo: ${COP(e.saldo_pendiente)}`, 14, 25);
+    doc.text(`${(e.rol ?? "").replace("_", " ")} · Presupuesto: ${COP(e.presupuesto_inicial ?? 0)} · Saldo: ${COP(e.saldo_pendiente)}`, 14, 25);
 
     autoTable(doc, {
       startY: 30,
       head: [["Fecha", "Trabajo realizado", "Periodo", "Monto"]],
       body: e.pagos.map((p) => [
-        new Date(p.fecha_pago + "T00:00:00").toLocaleDateString("es-CO"),
+        formatFecha(p.fecha_pago),
         p.trabajo_realizado ?? "—",
         p.periodo_desde && p.periodo_hasta ? `${p.periodo_desde} → ${p.periodo_hasta}` : "—",
         COP(p.monto),
@@ -259,7 +257,7 @@ function TrabajadorRow({ estado, onRefresh }: { estado: NominaEstado; onRefresh:
           {expanded ? <ChevronDown size={14} className="text-zinc-500" /> : <ChevronRight size={14} className="text-zinc-500" />}
         </TableCell>
         <TableCell className="font-medium text-white">{estado.nombre}</TableCell>
-        <TableCell className="text-zinc-400 capitalize">{estado.rol.replace("_", " ")}</TableCell>
+        <TableCell className="text-zinc-400 capitalize">{(estado.rol ?? "").replace("_", " ")}</TableCell>
         <TableCell className="text-zinc-300">{COP(estado.presupuesto_inicial ?? 0)}</TableCell>
         <TableCell className="text-green-400">{COP(estado.total_pagado)}</TableCell>
         <TableCell className={estado.saldo_pendiente > 0 ? "text-yellow-400 font-semibold" : "text-zinc-500"}>
@@ -269,7 +267,7 @@ function TrabajadorRow({ estado, onRefresh }: { estado: NominaEstado; onRefresh:
         <TableCell onClick={(e) => e.stopPropagation()}>
           <PagoFormDialog
             personalId={estado.id}
-            obraId={estado.obra_id}
+            obraId={estado.obra_id ?? ""}
             nombre={estado.nombre}
             onSuccess={onRefresh}
           />
@@ -309,7 +307,7 @@ function TrabajadorRow({ estado, onRefresh }: { estado: NominaEstado; onRefresh:
                   <tbody>
                     {estado.pagos.map((p) => (
                       <tr key={p.id} className="border-b border-zinc-800/50">
-                        <td className="py-2 text-zinc-400">{new Date(p.fecha_pago + "T00:00:00").toLocaleDateString("es-CO")}</td>
+                        <td className="py-2 text-zinc-400">{formatFecha(p.fecha_pago)}</td>
                         <td className="py-2 text-zinc-300 max-w-xs">{p.trabajo_realizado ?? "—"}</td>
                         <td className="py-2 text-zinc-500 text-xs">
                           {p.periodo_desde && p.periodo_hasta
@@ -345,7 +343,7 @@ export default function NominaClient({
 
     if (!personal) return;
 
-    const updated: NominaEstado[] = personal.map((p: any) => {
+    const updated: NominaEstado[] = (personal as (NominaEstado & { nomina_pagos?: NominaPago[] })[]).map((p) => {
       const pagos: NominaPago[] = p.nomina_pagos ?? [];
       const total_pagado = pagos.reduce((s, x) => s + (x.monto ?? 0), 0);
       return {

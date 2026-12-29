@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import NominaClient from "@/components/nomina/NominaClient";
-import { NominaEstado, NominaPago } from "@/types";
+import { NominaEstado, NominaPago, Personal } from "@/types";
+
+type PersonalConPagos = Personal & { nomina_pagos: NominaPago[] | null };
 
 export default async function NominaPage() {
   const supabase = await createClient();
@@ -10,7 +12,7 @@ export default async function NominaPage() {
     .select("*, nomina_pagos(*)")
     .order("nombre");
 
-  const estados: NominaEstado[] = (personal ?? []).map((p: any) => {
+  const estados: NominaEstado[] = ((personal ?? []) as PersonalConPagos[]).map((p) => {
     const pagos: NominaPago[] = (p.nomina_pagos ?? []).sort(
       (a: NominaPago, b: NominaPago) => a.fecha_pago.localeCompare(b.fecha_pago)
     );

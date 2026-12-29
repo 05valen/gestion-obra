@@ -33,7 +33,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, Users } from "lucide-react";
+import { Plus, Power, Users } from "lucide-react";
+import { COP } from "@/lib/format";
+import { toast } from "@/lib/toast";
 
 const schema = z.object({
   nombre: z.string().min(2, "Mínimo 2 caracteres"),
@@ -43,9 +45,6 @@ const schema = z.object({
 });
 type FormInput = z.input<typeof schema>;
 type FormOutput = z.output<typeof schema>;
-
-const COP = (n: number) =>
-  new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(n);
 
 const rolLabel: Record<string, string> = {
   oficial: "Oficial",
@@ -88,6 +87,15 @@ export default function PersonalClient({
     form.reset();
   }
 
+  async function toggleActivo(p: Personal) {
+    const { error } = await supabase.from("personal").update({ activo: !p.activo }).eq("id", p.id);
+    if (error) {
+      toast.error("No se pudo actualizar: " + error.message);
+      return;
+    }
+    setPersonal((prev) => prev.map((x) => (x.id === p.id ? { ...x, activo: !p.activo } : x)));
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
@@ -117,7 +125,7 @@ export default function PersonalClient({
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label className="text-zinc-300">Rol</Label>
-                  <Select onValueChange={(v) => form.setValue("rol", v as any)}>
+                  <Select onValueChange={(v) => form.setValue("rol", v as FormOutput["rol"])}>
                     <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                       <SelectValue placeholder="Seleccionar..." />
                     </SelectTrigger>
@@ -192,17 +200,27 @@ export default function PersonalClient({
                   <TableHead className="text-zinc-400">Nombre</TableHead>
                   <TableHead className="text-zinc-400">Rol</TableHead>
                   <TableHead className="text-zinc-400">Presupuesto acordado</TableHead>
+                  <TableHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {personal.map((p) => (
-                  <TableRow key={p.id} className="border-zinc-800">
+                  <TableRow key={p.id} className={`border-zinc-800 ${!p.activo ? "opacity-40" : ""}`}>
                     <TableCell className="text-white font-medium">{p.nombre}</TableCell>
                     <TableCell>
-                      <Badge className={rolColor[p.rol]}>{rolLabel[p.rol]}</Badge>
+                      <Badge className={rolColor[p.rol ?? "otro"]}>{rolLabel[p.rol ?? "otro"]}</Badge>
                     </TableCell>
                     <TableCell className="text-zinc-300">
                       {p.presupuesto_inicial ? COP(p.presupuesto_inicial) : <span className="text-zinc-600">No definido</span>}
+                    </TableCell>
+                    <TableCell>
+                      <button
+                        onClick={() => toggleActivo(p)}
+                        title={p.activo ? "Desactivar" : "Reactivar"}
+                        className={`transition-colors ${p.activo ? "text-zinc-600 hover:text-red-400" : "text-zinc-600 hover:text-green-400"}`}
+                      >
+                        <Power size={15} />
+                      </button>
                     </TableCell>
                   </TableRow>
                 ))}

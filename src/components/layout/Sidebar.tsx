@@ -10,6 +10,7 @@ import {
   Users,
   Banknote,
   Camera,
+  Home,
   HardHat,
   LogOut,
 } from "lucide-react";
@@ -24,6 +25,7 @@ const navItems = [
   { href: "/personal", label: "Personal", icon: Users },
   { href: "/nomina", label: "Nómina", icon: Banknote },
   { href: "/avance", label: "Avance de Obra", icon: Camera },
+  { href: "/hogar", label: "Hogar", icon: Home },
 ];
 
 export default function Sidebar() {
@@ -38,7 +40,7 @@ export default function Sidebar() {
   }
 
   return (
-    <aside className="w-64 min-h-screen bg-zinc-900 text-white flex flex-col">
+    <aside className="hidden md:flex w-64 min-h-screen bg-zinc-900 text-white flex-col sticky top-0 h-screen">
       <div className="p-6 flex items-center gap-3 border-b border-zinc-700">
         <HardHat className="text-yellow-400" size={28} />
         <span className="font-bold text-lg leading-tight">Gestión<br />de Obra</span>
