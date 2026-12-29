@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
@@ -22,7 +22,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
-import { Camera, Plus, Trash2, X } from "lucide-react";
+import { Camera, Pencil, Plus, Trash2, X } from "lucide-react";
 
 type FormInput = z.input<typeof avanceSchema>;
 type FormOutput = z.output<typeof avanceSchema>;
@@ -39,12 +39,34 @@ export default function AvanceClient({
   const [avances, setAvances] = useState<AvanceObra[]>(initialAvances);
   const [urls, setUrls] = useState<Record<string, string>>(initialUrls);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<AvanceObra | null>(null);
   const [saving, setSaving] = useState(false);
   const [fotos, setFotos] = useState<File[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const supabase = createClient();
 
   const form = useForm<FormInput, unknown, FormOutput>({ resolver: zodResolver(avanceSchema) });
+
+  function abrirEditar(a: AvanceObra) {
+    setEditing(a);
+    form.reset({
+      fecha: a.fecha ?? hoyLocal(),
+      porcentaje_avance: a.porcentaje_avance ?? undefined,
+      obra_id: a.obra_id ?? "",
+      descripcion: a.descripcion ?? "",
+    });
+    setFotos([]);
+    setOpen(true);
+  }
+
+  function cerrarDialog(v: boolean) {
+    setOpen(v);
+    if (!v) {
+      setEditing(null);
+      setFotos([]);
+      form.reset();
+    }
+  }
 
   async function cargar() {
     const { data, error } = await supabase
@@ -64,19 +86,21 @@ export default function AvanceClient({
   async function onSubmit(data: FormOutput) {
     setSaving(true);
     try {
-      const paths: string[] = [];
-      for (const f of fotos) paths.push(await uploadDocumento(f, "avance"));
       const row = parseForInsert(avanceSchema, data);
-      const { error } = await supabase
-        .from("avance_obra")
-        .insert({ ...row, fotos: paths })
-        .select()
-        .single();
-      if (error) throw error;
-      toast.success("Avance registrado");
-      setOpen(false);
-      setFotos([]);
-      form.reset();
+      if (editing) {
+        const { error } = await supabase.from("avance_obra").update(row).eq("id", editing.id);
+        if (error) throw error;
+        toast.success("Avance actualizado");
+      } else {
+        const paths: string[] = [];
+        for (const f of fotos) paths.push(await uploadDocumento(f, "avance"));
+        const { error } = await supabase
+          .from("avance_obra")
+          .insert({ ...row, fotos: paths });
+        if (error) throw error;
+        toast.success("Avance registrado");
+      }
+      cerrarDialog(false);
       cargar();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo guardar");
@@ -133,7 +157,7 @@ export default function AvanceClient({
         ) : (
           <span />
         )}
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={cerrarDialog}>
           <DialogTrigger
             render={<Button className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />}
           >
@@ -141,13 +165,13 @@ export default function AvanceClient({
           </DialogTrigger>
           <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
             <DialogHeader>
-              <DialogTitle>Nuevo registro de avance</DialogTitle>
+              <DialogTitle>{editing ? "Editar registro de avance" : "Nuevo registro de avance"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label className="text-zinc-300">Fecha</Label>
-                  <Input type="date" defaultValue={hoyLocal()} {...form.register("fecha")}
+                  <Input type="date" {...form.register("fecha")}
                     className="bg-zinc-800 border-zinc-700 text-white" />
                 </div>
                 <div className="space-y-1">
@@ -161,7 +185,7 @@ export default function AvanceClient({
               </div>
               <div className="space-y-1">
                 <Label className="text-zinc-300">Obra</Label>
-                <Select onValueChange={(v) => form.setValue("obra_id", v as string)}>
+                <Select value={useWatch({ control: form.control, name: "obra_id" }) || null} onValueChange={(v) => form.setValue("obra_id", v as string)}>
                   <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                     <SelectValue placeholder="Seleccionar..." />
                   </SelectTrigger>
@@ -184,44 +208,46 @@ export default function AvanceClient({
                   rows={3}
                 />
               </div>
-              <div className="space-y-2">
-                <input
-                  ref={fileRef} type="file" accept="image/*" multiple capture="environment"
-                  className="hidden"
-                  onChange={(e) => setFotos((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
-                />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="flex items-center gap-2 text-sm text-zinc-400 hover:text-yellow-400 transition-colors"
-                >
-                  <Camera size={16} /> Agregar fotos ({fotos.length})
-                </button>
-                {fotos.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {fotos.map((f, i) => (
-                      <div key={i} className="relative">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={URL.createObjectURL(f)} alt={f.name}
-                          className="w-16 h-16 object-cover rounded-md border border-zinc-700"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setFotos((prev) => prev.filter((_, j) => j !== i))}
-                          className="absolute -top-1 -right-1 bg-red-700 rounded-full p-0.5"
-                        >
-                          <X size={10} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <p className="text-xs text-zinc-600">Las fotos se comprimen antes de subir.</p>
-              </div>
+              {!editing && (
+                <div className="space-y-2">
+                  <input
+                    ref={fileRef} type="file" accept="image/*" multiple capture="environment"
+                    className="hidden"
+                    onChange={(e) => setFotos((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="flex items-center gap-2 text-sm text-zinc-400 hover:text-yellow-400 transition-colors"
+                  >
+                    <Camera size={16} /> Agregar fotos ({fotos.length})
+                  </button>
+                  {fotos.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {fotos.map((f, i) => (
+                        <div key={i} className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={URL.createObjectURL(f)} alt={f.name}
+                            className="w-16 h-16 object-cover rounded-md border border-zinc-700"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setFotos((prev) => prev.filter((_, j) => j !== i))}
+                            className="absolute -top-1 -right-1 bg-red-700 rounded-full p-0.5"
+                          >
+                            <X size={10} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-xs text-zinc-600">Las fotos se comprimen antes de subir.</p>
+                </div>
+              )}
               <Button type="submit" disabled={saving}
                 className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">
-                {saving ? "Subiendo..." : "Guardar avance"}
+                {saving ? "Subiendo..." : editing ? "Guardar cambios" : "Guardar avance"}
               </Button>
             </form>
           </DialogContent>
@@ -249,9 +275,14 @@ export default function AvanceClient({
                 {formatFecha(a.fecha)} — {a.porcentaje_avance}%
               </CardTitle>
             </div>
-            <button onClick={() => eliminar(a)} className="text-zinc-600 hover:text-red-400 transition-colors">
-              <Trash2 size={15} />
-            </button>
+            <div className="flex items-center gap-3">
+              <button onClick={() => abrirEditar(a)} className="text-zinc-600 hover:text-yellow-400 transition-colors">
+                <Pencil size={15} />
+              </button>
+              <button onClick={() => eliminar(a)} className="text-zinc-600 hover:text-red-400 transition-colors">
+                <Trash2 size={15} />
+              </button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="w-full bg-zinc-800 rounded-full h-2">

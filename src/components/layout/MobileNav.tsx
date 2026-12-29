@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard, Package, Store, Receipt, Users, Banknote, Camera, Home,
+  HandCoins, Landmark,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import QuickGastoDialog from "./QuickGastoDialog";
@@ -17,6 +18,8 @@ const navItems = [
   { href: "/nomina", label: "Nómina", icon: Banknote },
   { href: "/avance", label: "Avance", icon: Camera },
   { href: "/hogar", label: "Hogar", icon: Home },
+  { href: "/deudas", label: "Deudas", icon: HandCoins },
+  { href: "/creditos", label: "Créditos", icon: Landmark },
 ];
 
 export default function MobileNav() {

@@ -23,7 +23,7 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { Plus, Store, Power } from "lucide-react";
+import { Pencil, Plus, Store, Power } from "lucide-react";
 
 export type ProvConSaldo = Proveedor & {
   total_comprado: number;
@@ -150,10 +150,25 @@ export default function ProveedoresClient({
 }) {
   const [proveedores, setProveedores] = useState<ProvConSaldo[]>(initialProveedores);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<ProvConSaldo | null>(null);
   const [saving, setSaving] = useState(false);
   const supabase = createClient();
 
   const form = useForm<ProvInput, unknown, ProvOutput>({ resolver: zodResolver(proveedorSchema) });
+
+  function abrirEditar(p: ProvConSaldo) {
+    setEditing(p);
+    form.reset({ nombre: p.nombre, contacto: p.contacto ?? "", ciudad: p.ciudad ?? "" });
+    setOpen(true);
+  }
+
+  function cerrarDialog(v: boolean) {
+    setOpen(v);
+    if (!v) {
+      setEditing(null);
+      form.reset();
+    }
+  }
 
   async function cargar() {
     const [p, s] = await Promise.all([
@@ -178,15 +193,16 @@ export default function ProveedoresClient({
   async function onSubmit(data: ProvOutput) {
     setSaving(true);
     const row = parseForInsert(proveedorSchema, data);
-    const { error } = await supabase.from("proveedores").insert(row);
+    const { error } = editing
+      ? await supabase.from("proveedores").update(row).eq("id", editing.id)
+      : await supabase.from("proveedores").insert(row);
     setSaving(false);
     if (error) {
       toast.error("No se pudo guardar: " + error.message);
       return;
     }
-    toast.success("Proveedor creado");
-    setOpen(false);
-    form.reset();
+    toast.success(editing ? "Proveedor actualizado" : "Proveedor creado");
+    cerrarDialog(false);
     cargar();
   }
 
@@ -202,7 +218,7 @@ export default function ProveedoresClient({
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={cerrarDialog}>
           <DialogTrigger
             render={<Button className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />}
           >
@@ -210,7 +226,7 @@ export default function ProveedoresClient({
           </DialogTrigger>
           <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
             <DialogHeader>
-              <DialogTitle>Nuevo proveedor</DialogTitle>
+              <DialogTitle>{editing ? "Editar proveedor" : "Nuevo proveedor"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
               <div className="space-y-1">
@@ -235,7 +251,7 @@ export default function ProveedoresClient({
               </div>
               <Button type="submit" disabled={saving}
                 className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">
-                {saving ? "Guardando..." : "Guardar proveedor"}
+                {saving ? "Guardando..." : editing ? "Guardar cambios" : "Guardar proveedor"}
               </Button>
             </form>
           </DialogContent>
@@ -270,7 +286,7 @@ export default function ProveedoresClient({
                     <TableHead className="text-zinc-400">Pagado</TableHead>
                     <TableHead className="text-zinc-400">Saldo</TableHead>
                     <TableHead className="text-zinc-400">Estado</TableHead>
-                    <TableHead />
+                    <TableHead className="sticky right-0 bg-zinc-900" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -286,9 +302,16 @@ export default function ProveedoresClient({
                         {COP(p.saldo_pendiente)}
                       </TableCell>
                       <TableCell>{saldoBadge(p.saldo_pendiente)}</TableCell>
-                      <TableCell>
+                      <TableCell className="sticky right-0 bg-zinc-900">
                         <div className="flex items-center gap-2">
                           <PagoDialog proveedor={p} obras={obras} onSaved={cargar} />
+                          <button
+                            onClick={() => abrirEditar(p)}
+                            title="Editar"
+                            className="text-zinc-600 hover:text-yellow-400 transition-colors"
+                          >
+                            <Pencil size={15} />
+                          </button>
                           <button
                             onClick={() => toggleActivo(p)}
                             title={p.activo ? "Desactivar" : "Reactivar"}

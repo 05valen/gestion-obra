@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
@@ -33,7 +33,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, Power, Users } from "lucide-react";
+import { Pencil, Plus, Power, Users } from "lucide-react";
 import { COP } from "@/lib/format";
 import { toast } from "@/lib/toast";
 
@@ -69,22 +69,44 @@ export default function PersonalClient({
 }) {
   const [personal, setPersonal] = useState<Personal[]>(initialPersonal);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Personal | null>(null);
   const [loading, setLoading] = useState(false);
   const supabase = createClient();
 
   const form = useForm<FormInput, unknown, FormOutput>({ resolver: zodResolver(schema) });
 
+  function abrirEditar(p: Personal) {
+    setEditing(p);
+    form.reset({
+      nombre: p.nombre,
+      rol: (p.rol as FormOutput["rol"]) ?? "otro",
+      presupuesto_inicial: p.presupuesto_inicial ?? undefined,
+      obra_id: p.obra_id ?? "",
+    });
+    setOpen(true);
+  }
+
+  function cerrarDialog(v: boolean) {
+    setOpen(v);
+    if (!v) {
+      setEditing(null);
+      form.reset();
+    }
+  }
+
   async function onSubmit(data: FormOutput) {
     setLoading(true);
-    const { data: nuevo } = await supabase
-      .from("personal")
-      .insert(data)
-      .select()
-      .single();
-    if (nuevo) setPersonal((prev) => [...prev, nuevo]);
+    const q = editing
+      ? supabase.from("personal").update(data).eq("id", editing.id).select().single()
+      : supabase.from("personal").insert(data).select().single();
+    const { data: nuevo } = await q;
+    if (nuevo) {
+      setPersonal((prev) =>
+        editing ? prev.map((x) => (x.id === editing.id ? nuevo : x)) : [...prev, nuevo]
+      );
+    }
     setLoading(false);
-    setOpen(false);
-    form.reset();
+    cerrarDialog(false);
   }
 
   async function toggleActivo(p: Personal) {
@@ -99,7 +121,7 @@ export default function PersonalClient({
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={cerrarDialog}>
           <DialogTrigger
             render={<Button className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />}
           >
@@ -107,7 +129,7 @@ export default function PersonalClient({
           </DialogTrigger>
           <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
             <DialogHeader>
-              <DialogTitle>Nuevo trabajador</DialogTitle>
+              <DialogTitle>{editing ? "Editar trabajador" : "Nuevo trabajador"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
               <div className="space-y-1">
@@ -125,7 +147,7 @@ export default function PersonalClient({
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label className="text-zinc-300">Rol</Label>
-                  <Select onValueChange={(v) => form.setValue("rol", v as FormOutput["rol"])}>
+                  <Select value={useWatch({ control: form.control, name: "rol" }) || null} onValueChange={(v) => form.setValue("rol", v as FormOutput["rol"])}>
                     <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                       <SelectValue placeholder="Seleccionar..." />
                     </SelectTrigger>
@@ -154,7 +176,7 @@ export default function PersonalClient({
 
               <div className="space-y-1">
                 <Label className="text-zinc-300">Obra</Label>
-                <Select onValueChange={(v) => form.setValue("obra_id", v as string)}>
+                <Select value={useWatch({ control: form.control, name: "obra_id" }) || null} onValueChange={(v) => form.setValue("obra_id", v as string)}>
                   <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                     <SelectValue placeholder="Seleccionar obra..." />
                   </SelectTrigger>
@@ -174,7 +196,7 @@ export default function PersonalClient({
                 disabled={loading}
                 className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold"
               >
-                {loading ? "Guardando..." : "Guardar trabajador"}
+                {loading ? "Guardando..." : editing ? "Guardar cambios" : "Guardar trabajador"}
               </Button>
             </form>
           </DialogContent>
@@ -213,14 +235,23 @@ export default function PersonalClient({
                     <TableCell className="text-zinc-300">
                       {p.presupuesto_inicial ? COP(p.presupuesto_inicial) : <span className="text-zinc-600">No definido</span>}
                     </TableCell>
-                    <TableCell>
-                      <button
-                        onClick={() => toggleActivo(p)}
-                        title={p.activo ? "Desactivar" : "Reactivar"}
-                        className={`transition-colors ${p.activo ? "text-zinc-600 hover:text-red-400" : "text-zinc-600 hover:text-green-400"}`}
-                      >
-                        <Power size={15} />
-                      </button>
+                    <TableCell className="sticky right-0 bg-zinc-900">
+                      <div className="flex items-center gap-3">
+                        <button
+                          onClick={() => abrirEditar(p)}
+                          title="Editar"
+                          className="text-zinc-600 hover:text-yellow-400 transition-colors"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          onClick={() => toggleActivo(p)}
+                          title={p.activo ? "Desactivar" : "Reactivar"}
+                          className={`transition-colors ${p.activo ? "text-zinc-600 hover:text-red-400" : "text-zinc-600 hover:text-green-400"}`}
+                        >
+                          <Power size={15} />
+                        </button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

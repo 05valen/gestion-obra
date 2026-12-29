@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
 import { Material, Obra, Proveedor } from "@/types";
 import { materialSchema, parseForInsert } from "@/lib/schemas";
 import { COP, formatFecha, hoyLocal, toCSV } from "@/lib/format";
+import { MesSelector, mesKey, mesLabel, mesesDe } from "@/components/MesSelector";
 import { toast } from "@/lib/toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,7 @@ import {
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { Download, Package, Plus, Trash2 } from "lucide-react";
+import { Download, Package, Pencil, Plus, Trash2 } from "lucide-react";
 
 type FormInput = z.input<typeof materialSchema>;
 type FormOutput = z.output<typeof materialSchema>;
@@ -37,29 +38,55 @@ export default function MaterialesClient({
   obras: Pick<Obra, "id" | "nombre">[];
 }) {
   const [materiales, setMateriales] = useState<Material[]>(initialMateriales);
+  const [mesFiltro, setMesFiltro] = useState(mesKey());
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Material | null>(null);
   const [saving, setSaving] = useState(false);
   const supabase = createClient();
 
   const form = useForm<FormInput, unknown, FormOutput>({ resolver: zodResolver(materialSchema) });
 
+  function abrirEditar(m: Material) {
+    setEditing(m);
+    form.reset({
+      nombre: m.nombre,
+      cantidad: m.cantidad ?? undefined,
+      precio_unitario: m.precio_unitario ?? undefined,
+      obra_id: m.obra_id ?? "",
+      proveedor_id: m.proveedor_id,
+      fecha_compra: m.fecha_compra ?? hoyLocal(),
+      factura_a: m.factura_a ?? "",
+    });
+    setOpen(true);
+  }
+
+  function cerrarDialog(v: boolean) {
+    setOpen(v);
+    if (!v) {
+      setEditing(null);
+      form.reset();
+    }
+  }
+
   async function onSubmit(data: FormOutput) {
     setSaving(true);
     const row = parseForInsert(materialSchema, data);
-    const { data: nuevo, error } = await supabase
-      .from("materiales")
-      .insert(row)
-      .select("*, proveedores(nombre)")
-      .single();
+    const q = editing
+      ? supabase.from("materiales").update(row).eq("id", editing.id).select("*, proveedores(nombre)").single()
+      : supabase.from("materiales").insert(row).select("*, proveedores(nombre)").single();
+    const { data: nuevo, error } = await q;
     setSaving(false);
     if (error) {
       toast.error("No se pudo guardar: " + error.message);
       return;
     }
-    if (nuevo) setMateriales((prev) => [nuevo, ...prev]);
-    toast.success("Material registrado");
-    setOpen(false);
-    form.reset();
+    if (nuevo) {
+      setMateriales((prev) =>
+        editing ? prev.map((x) => (x.id === editing.id ? nuevo : x)) : [nuevo, ...prev]
+      );
+    }
+    toast.success(editing ? "Compra actualizada" : "Material registrado");
+    cerrarDialog(false);
   }
 
   async function eliminar(m: Material) {
@@ -73,31 +100,36 @@ export default function MaterialesClient({
     toast.success("Material eliminado");
   }
 
-  const total = materiales.reduce((s, m) => s + (m.cantidad ?? 0) * (m.precio_unitario ?? 0), 0);
+  const mesesMateriales = mesesDe(materiales.map((m) => m.fecha_compra));
+  const materialesFiltrados = mesFiltro ? materiales.filter((m) => mesKey(m.fecha_compra) === mesFiltro) : materiales;
+  const total = materialesFiltrados.reduce((s, m) => s + (m.cantidad ?? 0) * (m.precio_unitario ?? 0), 0);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <Button
-          variant="outline" size="sm"
-          className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
-          disabled={materiales.length === 0}
-          onClick={() =>
-            toCSV(
-              ["Fecha", "Material", "Cantidad", "Precio unit.", "Total", "Proveedor", "Facturado a"],
-              materiales.map((m) => [
-                m.fecha_compra, m.nombre, m.cantidad, m.precio_unitario,
-                (m.cantidad ?? 0) * (m.precio_unitario ?? 0),
-                m.proveedores?.nombre ?? "", m.factura_a,
-              ]),
-              `materiales-${hoyLocal()}.csv`
-            )
-          }
-        >
-          <Download size={14} className="mr-2" /> CSV
-        </Button>
+        <div className="flex items-center gap-2">
+          <MesSelector meses={mesesMateriales} value={mesFiltro} onChange={setMesFiltro} />
+          <Button
+            variant="outline" size="sm"
+            className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+            disabled={materialesFiltrados.length === 0}
+            onClick={() =>
+              toCSV(
+                ["Fecha", "Material", "Cantidad", "Precio unit.", "Total", "Proveedor", "Facturado a"],
+                materialesFiltrados.map((m) => [
+                  m.fecha_compra, m.nombre, m.cantidad, m.precio_unitario,
+                  (m.cantidad ?? 0) * (m.precio_unitario ?? 0),
+                  m.proveedores?.nombre ?? "", m.factura_a,
+                ]),
+                `materiales-${mesFiltro || hoyLocal()}.csv`
+              )
+            }
+          >
+            <Download size={14} className="mr-2" /> CSV
+          </Button>
+        </div>
 
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={open} onOpenChange={cerrarDialog}>
           <DialogTrigger
             render={<Button className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />}
           >
@@ -105,7 +137,7 @@ export default function MaterialesClient({
           </DialogTrigger>
           <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
             <DialogHeader>
-              <DialogTitle>Nueva compra de material</DialogTitle>
+              <DialogTitle>{editing ? "Editar compra" : "Nueva compra de material"}</DialogTitle>
             </DialogHeader>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
               <div className="space-y-1">
@@ -142,7 +174,7 @@ export default function MaterialesClient({
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label className="text-zinc-300">Obra</Label>
-                  <Select onValueChange={(v) => form.setValue("obra_id", v as string)}>
+                  <Select value={useWatch({ control: form.control, name: "obra_id" }) || null} onValueChange={(v) => form.setValue("obra_id", v as string)}>
                     <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                       <SelectValue placeholder="Seleccionar..." />
                     </SelectTrigger>
@@ -158,7 +190,7 @@ export default function MaterialesClient({
                 </div>
                 <div className="space-y-1">
                   <Label className="text-zinc-300">Proveedor (opcional)</Label>
-                  <Select onValueChange={(v) => form.setValue("proveedor_id", v as string)}>
+                  <Select value={useWatch({ control: form.control, name: "proveedor_id" }) || null} onValueChange={(v) => form.setValue("proveedor_id", v as string)}>
                     <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                       <SelectValue placeholder="Seleccionar..." />
                     </SelectTrigger>
@@ -174,7 +206,7 @@ export default function MaterialesClient({
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label className="text-zinc-300">Fecha de compra</Label>
-                  <Input type="date" defaultValue={hoyLocal()} {...form.register("fecha_compra")}
+                  <Input type="date" {...form.register("fecha_compra")}
                     className="bg-zinc-800 border-zinc-700 text-white" />
                 </div>
                 <div className="space-y-1">
@@ -186,7 +218,7 @@ export default function MaterialesClient({
 
               <Button type="submit" disabled={saving}
                 className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">
-                {saving ? "Guardando..." : "Guardar compra"}
+                {saving ? "Guardando..." : editing ? "Guardar cambios" : "Guardar compra"}
               </Button>
             </form>
           </DialogContent>
@@ -198,26 +230,27 @@ export default function MaterialesClient({
           <div className="flex items-center gap-2">
             <Package size={18} className="text-yellow-400" />
             <CardTitle className="text-white text-base">
-              {materiales.length} compra{materiales.length !== 1 ? "s" : ""} registrada{materiales.length !== 1 ? "s" : ""}
+              {materialesFiltrados.length} compra{materialesFiltrados.length !== 1 ? "s" : ""}
+              {mesFiltro ? ` de ${mesLabel(mesFiltro)}` : " registradas"}
             </CardTitle>
           </div>
-          {materiales.length > 0 && (
+          {materialesFiltrados.length > 0 && (
             <p className="text-sm text-zinc-400">
               Total: <span className="text-yellow-400 font-semibold">{COP(total)}</span>
             </p>
           )}
         </CardHeader>
         <CardContent className="p-0">
-          {materiales.length === 0 && (
+          {materialesFiltrados.length === 0 && (
             <div className="px-6 py-8 text-center space-y-3">
-              <p className="text-zinc-500 text-sm">Aún no hay compras registradas.</p>
+              <p className="text-zinc-500 text-sm">{mesFiltro ? `Sin compras en ${mesLabel(mesFiltro)}.` : "Aún no hay compras registradas."}</p>
               <Button variant="outline" size="sm" onClick={() => setOpen(true)}
                 className="border-zinc-700 text-zinc-300 hover:bg-zinc-800">
                 <Plus size={14} className="mr-1" /> Registrar la primera
               </Button>
             </div>
           )}
-          {materiales.length > 0 && (
+          {materialesFiltrados.length > 0 && (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
@@ -228,11 +261,11 @@ export default function MaterialesClient({
                     <TableHead className="text-zinc-400">P. unitario</TableHead>
                     <TableHead className="text-zinc-400">Total</TableHead>
                     <TableHead className="text-zinc-400">Proveedor</TableHead>
-                    <TableHead />
+                    <TableHead className="sticky right-0 bg-zinc-900" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {materiales.map((m) => (
+                  {materialesFiltrados.map((m) => (
                     <TableRow key={m.id} className="border-zinc-800">
                       <TableCell className="text-zinc-400 whitespace-nowrap">{formatFecha(m.fecha_compra)}</TableCell>
                       <TableCell className="text-white font-medium">{m.nombre}</TableCell>
@@ -242,10 +275,15 @@ export default function MaterialesClient({
                         {COP((m.cantidad ?? 0) * (m.precio_unitario ?? 0))}
                       </TableCell>
                       <TableCell className="text-zinc-400">{m.proveedores?.nombre ?? "—"}</TableCell>
-                      <TableCell>
-                        <button onClick={() => eliminar(m)} className="text-zinc-600 hover:text-red-400 transition-colors">
-                          <Trash2 size={15} />
-                        </button>
+                      <TableCell className="sticky right-0 bg-zinc-900">
+                        <div className="flex items-center gap-3">
+                          <button onClick={() => abrirEditar(m)} className="text-zinc-600 hover:text-yellow-400 transition-colors">
+                            <Pencil size={15} />
+                          </button>
+                          <button onClick={() => eliminar(m)} className="text-zinc-600 hover:text-red-400 transition-colors">
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

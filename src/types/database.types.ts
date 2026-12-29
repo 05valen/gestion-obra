@@ -7,151 +7,78 @@ export type Json =
   | Json[]
 
 export type Database = {
-  net: {
+  graphql_public: {
     Tables: {
-      _http_response: {
-        Row: {
-          content: string | null
-          content_type: string | null
-          created: string
-          error_msg: string | null
-          headers: Json | null
-          id: number | null
-          status_code: number | null
-          timed_out: boolean | null
-        }
-        Insert: {
-          content?: string | null
-          content_type?: string | null
-          created?: string
-          error_msg?: string | null
-          headers?: Json | null
-          id?: number | null
-          status_code?: number | null
-          timed_out?: boolean | null
-        }
-        Update: {
-          content?: string | null
-          content_type?: string | null
-          created?: string
-          error_msg?: string | null
-          headers?: Json | null
-          id?: number | null
-          status_code?: number | null
-          timed_out?: boolean | null
-        }
-        Relationships: []
-      }
-      http_request_queue: {
-        Row: {
-          body: string | null
-          headers: Json | null
-          id: number
-          method: string
-          timeout_milliseconds: number
-          url: string
-        }
-        Insert: {
-          body?: string | null
-          headers?: Json | null
-          id?: number
-          method: string
-          timeout_milliseconds: number
-          url: string
-        }
-        Update: {
-          body?: string | null
-          headers?: Json | null
-          id?: number
-          method?: string
-          timeout_milliseconds?: number
-          url?: string
-        }
-        Relationships: []
-      }
+      [_ in never]: never
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      _await_response: { Args: { request_id: number }; Returns: boolean }
-      _encode_url_with_params_array: {
-        Args: { params_array: string[]; url: string }
-        Returns: string
-      }
-      _http_collect_response: {
-        Args: { async?: boolean; request_id: number }
-        Returns: Database["net"]["CompositeTypes"]["http_response_result"]
-        SetofOptions: {
-          from: "*"
-          to: "http_response_result"
-          isOneToOne: true
-          isSetofReturn: false
-        }
-      }
-      _urlencode_string: { Args: { string: string }; Returns: string }
-      check_worker_is_up: { Args: never; Returns: undefined }
-      http_collect_response: {
-        Args: { async?: boolean; request_id: number }
-        Returns: Database["net"]["CompositeTypes"]["http_response_result"]
-        SetofOptions: {
-          from: "*"
-          to: "http_response_result"
-          isOneToOne: true
-          isSetofReturn: false
-        }
-      }
-      http_delete: {
+      graphql: {
         Args: {
-          body?: Json
-          headers?: Json
-          params?: Json
-          timeout_milliseconds?: number
-          url: string
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
         }
-        Returns: number
+        Returns: Json
       }
-      http_get: {
-        Args: {
-          headers?: Json
-          params?: Json
-          timeout_milliseconds?: number
-          url: string
-        }
-        Returns: number
-      }
-      http_post: {
-        Args: {
-          body?: Json
-          headers?: Json
-          params?: Json
-          timeout_milliseconds?: number
-          url: string
-        }
-        Returns: number
-      }
-      wait_until_running: { Args: never; Returns: undefined }
-      wake: { Args: never; Returns: undefined }
-      worker_restart: { Args: never; Returns: boolean }
     }
     Enums: {
-      request_status: "PENDING" | "SUCCESS" | "ERROR"
+      [_ in never]: never
     }
     CompositeTypes: {
-      http_response: {
-        status_code: number | null
-        headers: Json | null
-        body: string | null
-      }
-      http_response_result: {
-        status: Database["net"]["Enums"]["request_status"] | null
-        message: string | null
-        response: Database["net"]["CompositeTypes"]["http_response"] | null
-      }
+      [_ in never]: never
     }
   }
   public: {
     Tables: {
+      abonos_deuda: {
+        Row: {
+          created_at: string
+          deuda_id: string
+          fecha: string
+          id: string
+          monto: number
+          nota: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          deuda_id: string
+          fecha?: string
+          id?: string
+          monto: number
+          nota?: string | null
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          deuda_id?: string
+          fecha?: string
+          id?: string
+          monto?: number
+          nota?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "abonos_deuda_deuda_id_fkey"
+            columns: ["deuda_id"]
+            isOneToOne: false
+            referencedRelation: "deudas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "abonos_deuda_deuda_id_fkey"
+            columns: ["deuda_id"]
+            isOneToOne: false
+            referencedRelation: "v_deudas_saldos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       avance_obra: {
         Row: {
           created_at: string | null
@@ -187,16 +114,99 @@ export type Database = {
           {
             foreignKeyName: "avance_obra_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "avance_obra_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
         ]
+      }
+      creditos: {
+        Row: {
+          created_at: string
+          cuota_mensual: number
+          descripcion: string
+          entidad: string | null
+          estado: string
+          fecha_inicio: string
+          id: string
+          monto: number
+          tasa_anual: number
+          titular: string
+          total_cuotas: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          cuota_mensual: number
+          descripcion: string
+          entidad?: string | null
+          estado?: string
+          fecha_inicio?: string
+          id?: string
+          monto: number
+          tasa_anual: number
+          titular?: string
+          total_cuotas: number
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          cuota_mensual?: number
+          descripcion?: string
+          entidad?: string | null
+          estado?: string
+          fecha_inicio?: string
+          id?: string
+          monto?: number
+          tasa_anual?: number
+          titular?: string
+          total_cuotas?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      deudas: {
+        Row: {
+          created_at: string
+          descripcion: string
+          estado: string
+          fecha: string
+          id: string
+          monto: number
+          persona: string
+          tipo: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          descripcion: string
+          estado?: string
+          fecha?: string
+          id?: string
+          monto: number
+          persona?: string
+          tipo: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          descripcion?: string
+          estado?: string
+          fecha?: string
+          id?: string
+          monto?: number
+          persona?: string
+          tipo?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       gastos_admin: {
         Row: {
@@ -233,12 +243,14 @@ export type Database = {
           {
             foreignKeyName: "gastos_admin_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "gastos_admin_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
@@ -285,6 +297,7 @@ export type Database = {
           {
             foreignKeyName: "gastos_hogar_recurrente_id_fkey"
             columns: ["recurrente_id"]
+            isOneToOne: false
             referencedRelation: "gastos_recurrentes"
             referencedColumns: ["id"]
           },
@@ -361,12 +374,14 @@ export type Database = {
           {
             foreignKeyName: "ingresos_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "ingresos_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
@@ -413,24 +428,28 @@ export type Database = {
           {
             foreignKeyName: "materiales_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "materiales_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
           {
             foreignKeyName: "materiales_proveedor_id_fkey"
             columns: ["proveedor_id"]
+            isOneToOne: false
             referencedRelation: "proveedores"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "materiales_proveedor_id_fkey"
             columns: ["proveedor_id"]
+            isOneToOne: false
             referencedRelation: "v_proveedor_saldos"
             referencedColumns: ["proveedor_id"]
           },
@@ -477,24 +496,28 @@ export type Database = {
           {
             foreignKeyName: "nomina_pagos_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "nomina_pagos_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
           {
             foreignKeyName: "nomina_pagos_personal_id_fkey"
             columns: ["personal_id"]
+            isOneToOne: false
             referencedRelation: "personal"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "nomina_pagos_personal_id_fkey"
             columns: ["personal_id"]
+            isOneToOne: false
             referencedRelation: "v_personal_saldos"
             referencedColumns: ["personal_id"]
           },
@@ -529,6 +552,51 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      pagos_credito: {
+        Row: {
+          created_at: string
+          credito_id: string
+          fecha: string
+          id: string
+          monto: number
+          nota: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          credito_id: string
+          fecha?: string
+          id?: string
+          monto: number
+          nota?: string | null
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          credito_id?: string
+          fecha?: string
+          id?: string
+          monto?: number
+          nota?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pagos_credito_credito_id_fkey"
+            columns: ["credito_id"]
+            isOneToOne: false
+            referencedRelation: "creditos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pagos_credito_credito_id_fkey"
+            columns: ["credito_id"]
+            isOneToOne: false
+            referencedRelation: "v_creditos_resumen"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       pagos_proveedor: {
         Row: {
@@ -568,24 +636,28 @@ export type Database = {
           {
             foreignKeyName: "pagos_proveedor_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "pagos_proveedor_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
           {
             foreignKeyName: "pagos_proveedor_proveedor_id_fkey"
             columns: ["proveedor_id"]
+            isOneToOne: false
             referencedRelation: "proveedores"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "pagos_proveedor_proveedor_id_fkey"
             columns: ["proveedor_id"]
+            isOneToOne: false
             referencedRelation: "v_proveedor_saldos"
             referencedColumns: ["proveedor_id"]
           },
@@ -626,12 +698,14 @@ export type Database = {
           {
             foreignKeyName: "personal_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "personal_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
@@ -732,12 +806,14 @@ export type Database = {
           {
             foreignKeyName: "transferencias_internas_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "transferencias_internas_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
@@ -745,6 +821,41 @@ export type Database = {
       }
     }
     Views: {
+      v_creditos_resumen: {
+        Row: {
+          created_at: string | null
+          cuota_mensual: number | null
+          cuotas_pagadas: number | null
+          descripcion: string | null
+          entidad: string | null
+          estado: string | null
+          fecha_inicio: string | null
+          id: string | null
+          monto: number | null
+          tasa_anual: number | null
+          titular: string | null
+          total_cuotas: number | null
+          total_pagado: number | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
+      v_deudas_saldos: {
+        Row: {
+          created_at: string | null
+          descripcion: string | null
+          estado: string | null
+          fecha: string | null
+          id: string | null
+          monto: number | null
+          persona: string | null
+          saldo_pendiente: number | null
+          tipo: string | null
+          total_abonado: number | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
       v_personal_saldos: {
         Row: {
           activo: boolean | null
@@ -761,12 +872,14 @@ export type Database = {
           {
             foreignKeyName: "personal_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "obras"
             referencedColumns: ["id"]
           },
           {
             foreignKeyName: "personal_obra_id_fkey"
             columns: ["obra_id"]
+            isOneToOne: false
             referencedRelation: "v_resumen_obra"
             referencedColumns: ["obra_id"]
           },
@@ -932,12 +1045,11 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
-  net: {
-    Enums: {
-      request_status: ["PENDING", "SUCCESS", "ERROR"],
-    },
+  graphql_public: {
+    Enums: {},
   },
   public: {
     Enums: {},
   },
 } as const
+

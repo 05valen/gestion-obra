@@ -26,6 +26,7 @@ const quickSchema = z.object({
   categoria: categoriaHogarEnum,
   metodo_pago: metodoPagoEnum,
   descripcion: z.string().optional(),
+  fecha: z.string().optional(),
 });
 type QuickInput = z.input<typeof quickSchema>;
 type QuickOutput = z.output<typeof quickSchema>;
@@ -47,7 +48,7 @@ export default function QuickGastoDialog({ onSaved }: { onSaved?: () => void }) 
       const row = parseForInsert(gastoHogarSchema, {
         ...data,
         descripcion: data.descripcion?.trim() || categoriaHogarLabel[data.categoria],
-        fecha: hoyLocal(),
+        fecha: data.fecha || hoyLocal(),
         comprobante_url,
       });
       const { error } = await supabase.from("gastos_hogar").insert(row);
@@ -127,13 +128,23 @@ export default function QuickGastoDialog({ onSaved }: { onSaved?: () => void }) 
             )}
           </div>
 
-          <div className="space-y-1">
-            <Label className="text-zinc-300">Descripción (opcional)</Label>
-            <Input
-              placeholder="Mercado del sábado"
-              {...form.register("descripcion")}
-              className="bg-zinc-800 border-zinc-700 text-white h-11"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-zinc-300">Descripción (opcional)</Label>
+              <Input
+                placeholder="Mercado del sábado"
+                {...form.register("descripcion")}
+                className="bg-zinc-800 border-zinc-700 text-white h-11"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-zinc-300">Fecha</Label>
+              <Input
+                type="date" defaultValue={hoyLocal()}
+                {...form.register("fecha")}
+                className="bg-zinc-800 border-zinc-700 text-white h-11"
+              />
+            </div>
           </div>
 
           <div>

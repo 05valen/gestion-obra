@@ -135,3 +135,41 @@ export const presupuestoHogarSchema = z.object({
   monto: z.coerce.number().positive("Debe ser mayor a 0"),
   categoria: categoriaHogarEnum.nullable().optional(),
 });
+
+export const deudaTipoEnum = z.enum(["me_deben", "le_debo"]);
+
+export const deudaTipoLabel: Record<string, string> = {
+  me_deben: "Me debe",
+  le_debo: "Le debo",
+};
+
+export const deudaSchema = z.object({
+  tipo: deudaTipoEnum,
+  persona: z.string().min(2, "¿A quién?"),
+  descripcion: z.string().min(2, "Describe la deuda"),
+  monto: z.coerce.number().positive("Debe ser mayor a 0"),
+  fecha: z.string().min(1, "Requerido"),
+});
+
+export const abonoDeudaSchema = z.object({
+  monto: z.coerce.number().positive("Debe ser mayor a 0"),
+  fecha: z.string().min(1, "Requerido"),
+  nota: z.string().optional(),
+});
+
+export const creditoSchema = z.object({
+  titular: z.string().min(2, "¿De quién es el crédito?"),
+  entidad: z.string().optional(),
+  descripcion: z.string().min(2, "Describe el crédito"),
+  monto: z.coerce.number().positive("Debe ser mayor a 0"),
+  tasa_anual: z.coerce.number().min(0, "No puede ser negativa").max(200, "Revisa la tasa"),
+  cuota_mensual: z.coerce.number().positive("Debe ser mayor a 0"),
+  total_cuotas: z.coerce.number().int().positive("Mínimo 1 cuota"),
+  fecha_inicio: z.string().min(1, "Requerido"),
+});
+
+export const pagoCreditoSchema = z.object({
+  monto: z.coerce.number().positive("Debe ser mayor a 0"),
+  fecha: z.string().min(1, "Requerido"),
+  nota: z.string().optional(),
+});

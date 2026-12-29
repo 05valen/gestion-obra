@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
@@ -14,6 +14,7 @@ import {
   recurrenteSchema, transferenciaSchema,
 } from "@/lib/schemas";
 import { COP, formatFecha, hoyLocal, mesActual, toCSV } from "@/lib/format";
+import { MesSelector, mesKey, mesLabel, mesesDe } from "@/components/MesSelector";
 import { toast } from "@/lib/toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -32,7 +33,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  ArrowLeftRight, CalendarCheck, Check, Download, Home, Plus, Trash2, Wallet,
+  ArrowLeftRight, CalendarCheck, Check, Download, Home, Pencil, Plus, Trash2, Wallet,
 } from "lucide-react";
 
 
@@ -58,6 +59,7 @@ export default function HogarClient({
   const [ingresos, setIngresos] = useState<Ingreso[]>(initialIngresos);
   const [transferencias, setTransferencias] = useState<Transferencia[]>(initialTransferencias);
   const [presupuestos, setPresupuestos] = useState<PresupuestoHogar[]>(initialPresupuestos);
+  const [mesGastos, setMesGastos] = useState(mesKey());
   const supabase = createClient();
   const { anio, mes } = mesActual();
 
@@ -88,6 +90,9 @@ export default function HogarClient({
 
   const gastosMes = gastos.filter((g) => esDelMes(g.fecha));
   const consumoMes = gastosMes.reduce((s, g) => s + g.monto, 0);
+  const mesesGastos = mesesDe(gastos.map((g) => g.fecha));
+  const gastosFiltrados = mesGastos ? gastos.filter((g) => mesKey(g.fecha) === mesGastos) : gastos;
+  const totalFiltrado = gastosFiltrados.reduce((s, g) => s + g.monto, 0);
   const tope = presupuestos.find((p) => p.anio === anio && p.mes === mes && p.categoria === null);
   const pctTope = tope ? Math.min((consumoMes / tope.monto) * 100, 100) : 0;
 
@@ -109,14 +114,18 @@ export default function HogarClient({
     toast.success(`${r.nombre} marcado como pagado`);
   }
 
-  async function eliminarGasto(g: GastoHogar) {
-    if (!confirm(`¿Eliminar "${g.descripcion}"?`)) return;
-    const { error } = await supabase.from("gastos_hogar").delete().eq("id", g.id);
+  async function eliminar(tabla: "gastos_hogar" | "gastos_recurrentes" | "ingresos" | "transferencias_internas", id: string, desc: string) {
+    if (!confirm(`¿Eliminar "${desc}"?`)) return;
+    const { error } = await supabase.from(tabla).delete().eq("id", id);
     if (error) {
       toast.error("No se pudo eliminar: " + error.message);
       return;
     }
-    setGastos((prev) => prev.filter((x) => x.id !== g.id));
+    if (tabla === "gastos_hogar") setGastos((prev) => prev.filter((x) => x.id !== id));
+    if (tabla === "gastos_recurrentes") setRecurrentes((prev) => prev.filter((x) => x.id !== id));
+    if (tabla === "ingresos") setIngresos((prev) => prev.filter((x) => x.id !== id));
+    if (tabla === "transferencias_internas") setTransferencias((prev) => prev.filter((x) => x.id !== id));
+    toast.success("Eliminado");
   }
 
   return (
@@ -166,29 +175,43 @@ export default function HogarClient({
               <div className="flex items-center gap-2">
                 <Home size={18} className="text-yellow-400" />
                 <CardTitle className="text-white text-base">
-                  {gastos.length} gasto{gastos.length !== 1 ? "s" : ""} del hogar
+                  {gastosFiltrados.length} gasto{gastosFiltrados.length !== 1 ? "s" : ""}
+                  {mesGastos ? ` de ${mesLabel(mesGastos)}` : " del hogar"}
                 </CardTitle>
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={gastos.length === 0}
+                <MesSelector meses={mesesGastos} value={mesGastos} onChange={setMesGastos} />
+                <Button variant="outline" size="sm" disabled={gastosFiltrados.length === 0}
                   className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
                   onClick={() =>
                     toCSV(
                       ["Fecha", "Descripción", "Categoría", "Método", "Monto"],
-                      gastos.map((g) => [g.fecha, g.descripcion, categoriaHogarLabel[g.categoria], metodoPagoLabel[g.metodo_pago], g.monto]),
-                      `gastos-hogar-${hoyLocal()}.csv`
+                      gastosFiltrados.map((g) => [g.fecha, g.descripcion, categoriaHogarLabel[g.categoria], metodoPagoLabel[g.metodo_pago], g.monto]),
+                      `gastos-hogar-${mesGastos || hoyLocal()}.csv`
                     )
                   }
                 >
                   <Download size={14} className="mr-2" /> CSV
                 </Button>
-                <GastoHogarDialog onSaved={cargar} />
+                <GastoHogarDialog key="nuevo" onSaved={cargar} />
               </div>
             </CardHeader>
+            {gastosFiltrados.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-6 py-3 border-t border-zinc-800 text-sm">
+                <span className="text-zinc-400">
+                  Total{mesGastos ? ` ${mesLabel(mesGastos)}` : ""}:{" "}
+                  <span className="text-white font-semibold">{COP(totalFiltrado)}</span>
+                </span>
+                <span className="text-zinc-400">
+                  ÷ 2 → te debe tu hermano:{" "}
+                  <span className="text-yellow-400 font-semibold">{COP(totalFiltrado / 2)}</span>
+                </span>
+              </div>
+            )}
             <CardContent className="p-0">
-              {gastos.length === 0 ? (
+              {gastosFiltrados.length === 0 ? (
                 <p className="text-zinc-500 text-sm px-6 py-8 text-center">
-                  Sin gastos del hogar aún. Usa el botón + o el flotante en el celular.
+                  Sin gastos{mesGastos ? ` en ${mesLabel(mesGastos)}` : " del hogar aún"}. Usa el botón + o el flotante en el celular.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -200,21 +223,24 @@ export default function HogarClient({
                         <TableHead className="text-zinc-400">Categoría</TableHead>
                         <TableHead className="text-zinc-400">Método</TableHead>
                         <TableHead className="text-zinc-400">Monto</TableHead>
-                        <TableHead />
+                        <TableHead className="sticky right-0 bg-zinc-900" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {gastos.map((g) => (
+                      {gastosFiltrados.map((g) => (
                         <TableRow key={g.id} className="border-zinc-800">
                           <TableCell className="text-zinc-400 whitespace-nowrap">{formatFecha(g.fecha)}</TableCell>
                           <TableCell className="text-white font-medium max-w-xs">{g.descripcion}</TableCell>
                           <TableCell className="text-zinc-400">{categoriaHogarLabel[g.categoria] ?? g.categoria}</TableCell>
                           <TableCell className="text-zinc-500">{metodoPagoLabel[g.metodo_pago] ?? g.metodo_pago}</TableCell>
                           <TableCell className="text-blue-400 font-medium">{COP(g.monto)}</TableCell>
-                          <TableCell>
-                            <button onClick={() => eliminarGasto(g)} className="text-zinc-600 hover:text-red-400 transition-colors">
-                              <Trash2 size={15} />
-                            </button>
+                          <TableCell className="sticky right-0 bg-zinc-900">
+                            <div className="flex items-center gap-3">
+                              <GastoHogarDialog gasto={g} onSaved={cargar} />
+                              <button onClick={() => eliminar("gastos_hogar", g.id, g.descripcion)} className="text-zinc-600 hover:text-red-400 transition-colors">
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -236,7 +262,7 @@ export default function HogarClient({
                   Checklist {MESES[mes - 1]} {anio}
                 </CardTitle>
               </div>
-              <RecurrenteDialog onSaved={cargar} />
+              <RecurrenteDialog key="nuevo" onSaved={cargar} />
             </CardHeader>
             <CardContent className="p-0">
               {recurrentes.length === 0 ? (
@@ -252,7 +278,7 @@ export default function HogarClient({
                       <TableHead className="text-zinc-400">Día de pago</TableHead>
                       <TableHead className="text-zinc-400">Estimado</TableHead>
                       <TableHead className="text-zinc-400">Este mes</TableHead>
-                      <TableHead />
+                      <TableHead className="sticky right-0 bg-zinc-900" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -273,13 +299,19 @@ export default function HogarClient({
                               <Badge variant="outline" className="text-yellow-400 border-yellow-800">Pendiente</Badge>
                             )}
                           </TableCell>
-                          <TableCell>
-                            {!pago && (
-                              <Button size="sm" variant="outline" onClick={() => marcarPagado(r)}
-                                className="border-zinc-700 text-zinc-300 hover:bg-zinc-800">
-                                <Check size={14} className="mr-1" /> Marcar pagado
-                              </Button>
-                            )}
+                          <TableCell className="sticky right-0 bg-zinc-900">
+                            <div className="flex items-center gap-3">
+                              {!pago && (
+                                <Button size="sm" variant="outline" onClick={() => marcarPagado(r)}
+                                  className="border-zinc-700 text-zinc-300 hover:bg-zinc-800">
+                                  <Check size={14} className="mr-1" /> Pagado
+                                </Button>
+                              )}
+                              <RecurrenteDialog recurrente={r} onSaved={cargar} />
+                              <button onClick={() => eliminar("gastos_recurrentes", r.id, r.nombre)} className="text-zinc-600 hover:text-red-400 transition-colors">
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -300,7 +332,7 @@ export default function HogarClient({
                   <Wallet size={18} className="text-green-400" />
                   <CardTitle className="text-white text-base">Ingresos</CardTitle>
                 </div>
-                <IngresoDialog obras={obras} onSaved={cargar} />
+                <IngresoDialog key="nuevo" obras={obras} onSaved={cargar} />
               </CardHeader>
               <CardContent className="p-0">
                 {ingresos.length === 0 ? (
@@ -313,6 +345,7 @@ export default function HogarClient({
                         <TableHead className="text-zinc-400">Descripción</TableHead>
                         <TableHead className="text-zinc-400">Origen</TableHead>
                         <TableHead className="text-zinc-400">Monto</TableHead>
+                        <TableHead className="sticky right-0 bg-zinc-900" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -326,6 +359,14 @@ export default function HogarClient({
                             </Badge>
                           </TableCell>
                           <TableCell className="text-green-400 font-medium">{COP(i.monto)}</TableCell>
+                          <TableCell className="sticky right-0 bg-zinc-900">
+                            <div className="flex items-center gap-3">
+                              <IngresoDialog ingreso={i} obras={obras} onSaved={cargar} />
+                              <button onClick={() => eliminar("ingresos", i.id, i.descripcion)} className="text-zinc-600 hover:text-red-400 transition-colors">
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -340,7 +381,7 @@ export default function HogarClient({
                   <ArrowLeftRight size={18} className="text-purple-400" />
                   <CardTitle className="text-white text-base">Retiros obra ↔ hogar</CardTitle>
                 </div>
-                <TransferenciaDialog obras={obras} onSaved={cargar} />
+                <TransferenciaDialog key="nuevo" obras={obras} onSaved={cargar} />
               </CardHeader>
               <CardContent className="p-0">
                 {transferencias.length === 0 ? (
@@ -352,6 +393,7 @@ export default function HogarClient({
                         <TableHead className="text-zinc-400">Fecha</TableHead>
                         <TableHead className="text-zinc-400">Dirección</TableHead>
                         <TableHead className="text-zinc-400">Monto</TableHead>
+                        <TableHead className="sticky right-0 bg-zinc-900" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -363,6 +405,14 @@ export default function HogarClient({
                             {t.descripcion && <span className="text-zinc-500 text-xs block">{t.descripcion}</span>}
                           </TableCell>
                           <TableCell className="text-purple-400 font-medium">{COP(t.monto)}</TableCell>
+                          <TableCell className="sticky right-0 bg-zinc-900">
+                            <div className="flex items-center gap-3">
+                              <TransferenciaDialog transferencia={t} obras={obras} onSaved={cargar} />
+                              <button onClick={() => eliminar("transferencias_internas", t.id, t.descripcion ?? "movimiento")} className="text-zinc-600 hover:text-red-400 transition-colors">
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -379,7 +429,7 @@ export default function HogarClient({
 
 /* ---------------- Diálogos ---------------- */
 
-function GastoHogarDialog({ onSaved }: { onSaved: () => void }) {
+function GastoHogarDialog({ onSaved, gasto }: { onSaved: () => void; gasto?: GastoHogar }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const supabase = createClient();
@@ -388,31 +438,49 @@ function GastoHogarDialog({ onSaved }: { onSaved: () => void }) {
     defaultValues: { fecha: hoyLocal() },
   });
 
+  function abrir(v: boolean) {
+    setOpen(v);
+    if (v) {
+      form.reset(gasto ? {
+        descripcion: gasto.descripcion,
+        categoria: gasto.categoria as z.infer<typeof categoriaHogarEnum>,
+        monto: gasto.monto,
+        fecha: gasto.fecha,
+        metodo_pago: gasto.metodo_pago as z.infer<typeof metodoPagoEnum>,
+      } : { fecha: hoyLocal() });
+    }
+  }
+
   async function onSubmit(data: z.output<typeof gastoHogarSchema>) {
     setSaving(true);
     const row = parseForInsert(gastoHogarSchema, data);
-    const { error } = await supabase.from("gastos_hogar").insert(row);
+    const { error } = gasto
+      ? await supabase.from("gastos_hogar").update(row).eq("id", gasto.id)
+      : await supabase.from("gastos_hogar").insert(row);
     setSaving(false);
     if (error) {
       toast.error("No se pudo guardar: " + error.message);
       return;
     }
-    toast.success("Gasto registrado");
+    toast.success(gasto ? "Gasto actualizado" : "Gasto registrado");
     setOpen(false);
     form.reset({ fecha: hoyLocal() });
     onSaved();
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={abrir}>
       <DialogTrigger
-        render={<Button size="sm" className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />}
+        render={gasto
+          ? <button className="text-zinc-600 hover:text-yellow-400 transition-colors" title="Editar" />
+          : <Button size="sm" className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />
+        }
       >
-        <Plus size={14} className="mr-1" /> Gasto
+        {gasto ? <Pencil size={15} /> : <><Plus size={14} className="mr-1" /> Gasto</>}
       </DialogTrigger>
       <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
         <DialogHeader>
-          <DialogTitle>Gasto del hogar</DialogTitle>
+          <DialogTitle>{gasto ? "Editar gasto" : "Gasto del hogar"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
           <div className="space-y-1">
@@ -426,7 +494,7 @@ function GastoHogarDialog({ onSaved }: { onSaved: () => void }) {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
               <Label className="text-zinc-300">Categoría</Label>
-              <Select onValueChange={(v) => form.setValue("categoria", v as z.infer<typeof categoriaHogarEnum>)}>
+              <Select value={useWatch({ control: form.control, name: "categoria" }) || null} onValueChange={(v) => form.setValue("categoria", v as z.infer<typeof categoriaHogarEnum>)}>
                 <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                   <SelectValue placeholder="Seleccionar..." />
                 </SelectTrigger>
@@ -449,7 +517,7 @@ function GastoHogarDialog({ onSaved }: { onSaved: () => void }) {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
               <Label className="text-zinc-300">Método de pago</Label>
-              <Select onValueChange={(v) => form.setValue("metodo_pago", v as z.infer<typeof metodoPagoEnum>)}>
+              <Select value={useWatch({ control: form.control, name: "metodo_pago" }) || null} onValueChange={(v) => form.setValue("metodo_pago", v as z.infer<typeof metodoPagoEnum>)}>
                 <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                   <SelectValue placeholder="Seleccionar..." />
                 </SelectTrigger>
@@ -468,7 +536,7 @@ function GastoHogarDialog({ onSaved }: { onSaved: () => void }) {
           </div>
           <Button type="submit" disabled={saving}
             className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">
-            {saving ? "Guardando..." : "Guardar gasto"}
+            {saving ? "Guardando..." : gasto ? "Guardar cambios" : "Guardar gasto"}
           </Button>
         </form>
       </DialogContent>
@@ -476,7 +544,7 @@ function GastoHogarDialog({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-function RecurrenteDialog({ onSaved }: { onSaved: () => void }) {
+function RecurrenteDialog({ onSaved, recurrente }: { onSaved: () => void; recurrente?: GastoRecurrente }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const supabase = createClient();
@@ -484,31 +552,48 @@ function RecurrenteDialog({ onSaved }: { onSaved: () => void }) {
     resolver: zodResolver(recurrenteSchema),
   });
 
+  function abrir(v: boolean) {
+    setOpen(v);
+    if (v) {
+      form.reset(recurrente ? {
+        nombre: recurrente.nombre,
+        categoria: recurrente.categoria as z.infer<typeof categoriaHogarEnum>,
+        monto_estimado: recurrente.monto_estimado ?? undefined,
+        dia_pago: recurrente.dia_pago ?? undefined,
+      } : {});
+    }
+  }
+
   async function onSubmit(data: z.output<typeof recurrenteSchema>) {
     setSaving(true);
     const row = parseForInsert(recurrenteSchema, data);
-    const { error } = await supabase.from("gastos_recurrentes").insert(row);
+    const { error } = recurrente
+      ? await supabase.from("gastos_recurrentes").update(row).eq("id", recurrente.id)
+      : await supabase.from("gastos_recurrentes").insert(row);
     setSaving(false);
     if (error) {
       toast.error("No se pudo guardar: " + error.message);
       return;
     }
-    toast.success("Gasto fijo creado");
+    toast.success(recurrente ? "Gasto fijo actualizado" : "Gasto fijo creado");
     setOpen(false);
     form.reset();
     onSaved();
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={abrir}>
       <DialogTrigger
-        render={<Button size="sm" variant="outline" className="border-zinc-700 text-zinc-300 hover:bg-zinc-800" />}
+        render={recurrente
+          ? <button className="text-zinc-600 hover:text-yellow-400 transition-colors" title="Editar" />
+          : <Button size="sm" variant="outline" className="border-zinc-700 text-zinc-300 hover:bg-zinc-800" />
+        }
       >
-        <Plus size={14} className="mr-1" /> Gasto fijo
+        {recurrente ? <Pencil size={15} /> : <><Plus size={14} className="mr-1" /> Gasto fijo</>}
       </DialogTrigger>
       <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
         <DialogHeader>
-          <DialogTitle>Nuevo gasto fijo mensual</DialogTitle>
+          <DialogTitle>{recurrente ? "Editar gasto fijo" : "Nuevo gasto fijo mensual"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
           <div className="space-y-1">
@@ -521,7 +606,7 @@ function RecurrenteDialog({ onSaved }: { onSaved: () => void }) {
           </div>
           <div className="space-y-1">
             <Label className="text-zinc-300">Categoría</Label>
-            <Select onValueChange={(v) => form.setValue("categoria", v as z.infer<typeof categoriaHogarEnum>)}>
+            <Select value={useWatch({ control: form.control, name: "categoria" }) || null} onValueChange={(v) => form.setValue("categoria", v as z.infer<typeof categoriaHogarEnum>)}>
               <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                 <SelectValue placeholder="Seleccionar..." />
               </SelectTrigger>
@@ -546,7 +631,7 @@ function RecurrenteDialog({ onSaved }: { onSaved: () => void }) {
           </div>
           <Button type="submit" disabled={saving}
             className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">
-            {saving ? "Guardando..." : "Guardar"}
+            {saving ? "Guardando..." : recurrente ? "Guardar cambios" : "Guardar"}
           </Button>
         </form>
       </DialogContent>
@@ -617,7 +702,7 @@ function PresupuestoDialog({
   );
 }
 
-function IngresoDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nombre">[]; onSaved: () => void }) {
+function IngresoDialog({ obras, onSaved, ingreso }: { obras: Pick<Obra, "id" | "nombre">[]; onSaved: () => void; ingreso?: Ingreso }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [contexto, setContexto] = useState<"obra" | "hogar">("obra");
@@ -626,6 +711,24 @@ function IngresoDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nombre">[
     resolver: zodResolver(ingresoSchema),
     defaultValues: { contexto: "obra", fecha: hoyLocal() },
   });
+  const obraIdSel = useWatch({ control: form.control, name: "obra_id" });
+  const metodoSel = useWatch({ control: form.control, name: "metodo_pago" });
+
+  function abrir(v: boolean) {
+    setOpen(v);
+    if (v) {
+      const ctx = (ingreso?.contexto ?? "obra") as "obra" | "hogar";
+      setContexto(ctx);
+      form.reset(ingreso ? {
+        descripcion: ingreso.descripcion,
+        monto: ingreso.monto,
+        fecha: ingreso.fecha,
+        metodo_pago: ingreso.metodo_pago as z.infer<typeof metodoPagoEnum>,
+        contexto: ctx,
+        obra_id: ingreso.obra_id,
+      } : { contexto: "obra", fecha: hoyLocal() });
+    }
+  }
 
   async function onSubmit(data: z.output<typeof ingresoSchema>) {
     setSaving(true);
@@ -639,28 +742,33 @@ function IngresoDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nombre">[
       setSaving(false);
       return;
     }
-    const { error } = await supabase.from("ingresos").insert(row);
+    const { error } = ingreso
+      ? await supabase.from("ingresos").update(row).eq("id", ingreso.id)
+      : await supabase.from("ingresos").insert(row);
     setSaving(false);
     if (error) {
       toast.error("No se pudo guardar: " + error.message);
       return;
     }
-    toast.success("Ingreso registrado");
+    toast.success(ingreso ? "Ingreso actualizado" : "Ingreso registrado");
     setOpen(false);
     form.reset({ contexto: "obra", fecha: hoyLocal() });
     onSaved();
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={abrir}>
       <DialogTrigger
-        render={<Button size="sm" className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />}
+        render={ingreso
+          ? <button className="text-zinc-600 hover:text-yellow-400 transition-colors" title="Editar" />
+          : <Button size="sm" className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />
+        }
       >
-        <Plus size={14} className="mr-1" /> Ingreso
+        {ingreso ? <Pencil size={15} /> : <><Plus size={14} className="mr-1" /> Ingreso</>}
       </DialogTrigger>
       <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
         <DialogHeader>
-          <DialogTitle>Registrar ingreso</DialogTitle>
+          <DialogTitle>{ingreso ? "Editar ingreso" : "Registrar ingreso"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
           <div className="grid grid-cols-2 gap-4">
@@ -679,7 +787,7 @@ function IngresoDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nombre">[
             {contexto === "obra" && (
               <div className="space-y-1">
                 <Label className="text-zinc-300">Obra</Label>
-                <Select onValueChange={(v) => form.setValue("obra_id", v as string)}>
+                <Select value={obraIdSel || null} onValueChange={(v) => form.setValue("obra_id", v as string)}>
                   <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                     <SelectValue placeholder="Seleccionar..." />
                   </SelectTrigger>
@@ -717,7 +825,7 @@ function IngresoDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nombre">[
           </div>
           <div className="space-y-1">
             <Label className="text-zinc-300">Método</Label>
-            <Select onValueChange={(v) => form.setValue("metodo_pago", v as z.infer<typeof metodoPagoEnum>)}>
+            <Select value={metodoSel || null} onValueChange={(v) => form.setValue("metodo_pago", v as z.infer<typeof metodoPagoEnum>)}>
               <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                 <SelectValue placeholder="Seleccionar..." />
               </SelectTrigger>
@@ -730,7 +838,7 @@ function IngresoDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nombre">[
           </div>
           <Button type="submit" disabled={saving}
             className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">
-            {saving ? "Guardando..." : "Guardar ingreso"}
+            {saving ? "Guardando..." : ingreso ? "Guardar cambios" : "Guardar ingreso"}
           </Button>
         </form>
       </DialogContent>
@@ -738,7 +846,7 @@ function IngresoDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nombre">[
   );
 }
 
-function TransferenciaDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nombre">[]; onSaved: () => void }) {
+function TransferenciaDialog({ obras, onSaved, transferencia }: { obras: Pick<Obra, "id" | "nombre">[]; onSaved: () => void; transferencia?: Transferencia }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const supabase = createClient();
@@ -747,31 +855,49 @@ function TransferenciaDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nom
     defaultValues: { direccion: "obra_a_hogar", fecha: hoyLocal() },
   });
 
+  function abrir(v: boolean) {
+    setOpen(v);
+    if (v) {
+      form.reset(transferencia ? {
+        direccion: transferencia.direccion as "obra_a_hogar" | "hogar_a_obra",
+        obra_id: transferencia.obra_id ?? "",
+        monto: transferencia.monto,
+        fecha: transferencia.fecha,
+        descripcion: transferencia.descripcion ?? "",
+      } : { direccion: "obra_a_hogar", fecha: hoyLocal() });
+    }
+  }
+
   async function onSubmit(data: z.output<typeof transferenciaSchema>) {
     setSaving(true);
     const row = parseForInsert(transferenciaSchema, data);
-    const { error } = await supabase.from("transferencias_internas").insert(row);
+    const { error } = transferencia
+      ? await supabase.from("transferencias_internas").update(row).eq("id", transferencia.id)
+      : await supabase.from("transferencias_internas").insert(row);
     setSaving(false);
     if (error) {
       toast.error("No se pudo guardar: " + error.message);
       return;
     }
-    toast.success("Movimiento registrado");
+    toast.success(transferencia ? "Movimiento actualizado" : "Movimiento registrado");
     setOpen(false);
     form.reset({ direccion: "obra_a_hogar", fecha: hoyLocal() });
     onSaved();
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={abrir}>
       <DialogTrigger
-        render={<Button size="sm" className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />}
+        render={transferencia
+          ? <button className="text-zinc-600 hover:text-yellow-400 transition-colors" title="Editar" />
+          : <Button size="sm" className="bg-yellow-500 hover:bg-yellow-400 text-black font-semibold" />
+        }
       >
-        <Plus size={14} className="mr-1" /> Movimiento
+        {transferencia ? <Pencil size={15} /> : <><Plus size={14} className="mr-1" /> Movimiento</>}
       </DialogTrigger>
       <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
         <DialogHeader>
-          <DialogTitle>Movimiento interno obra ↔ hogar</DialogTitle>
+          <DialogTitle>{transferencia ? "Editar movimiento" : "Movimiento interno obra ↔ hogar"}</DialogTitle>
         </DialogHeader>
         <p className="text-xs text-zinc-500">
           Así la plata que sacas de la obra no aparece como gasto ni como ingreso nuevo.
@@ -780,7 +906,7 @@ function TransferenciaDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nom
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
               <Label className="text-zinc-300">Dirección</Label>
-              <Select onValueChange={(v) => form.setValue("direccion", v as "obra_a_hogar" | "hogar_a_obra")}>
+              <Select value={useWatch({ control: form.control, name: "direccion" }) || null} onValueChange={(v) => form.setValue("direccion", v as "obra_a_hogar" | "hogar_a_obra")}>
                 <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                   <SelectValue placeholder="Seleccionar..." />
                 </SelectTrigger>
@@ -792,7 +918,7 @@ function TransferenciaDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nom
             </div>
             <div className="space-y-1">
               <Label className="text-zinc-300">Obra</Label>
-              <Select onValueChange={(v) => form.setValue("obra_id", v as string)}>
+              <Select value={useWatch({ control: form.control, name: "obra_id" }) || null} onValueChange={(v) => form.setValue("obra_id", v as string)}>
                 <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
                   <SelectValue placeholder="Seleccionar..." />
                 </SelectTrigger>
@@ -829,7 +955,7 @@ function TransferenciaDialog({ obras, onSaved }: { obras: Pick<Obra, "id" | "nom
           </div>
           <Button type="submit" disabled={saving}
             className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">
-            {saving ? "Guardando..." : "Guardar movimiento"}
+            {saving ? "Guardando..." : transferencia ? "Guardar cambios" : "Guardar movimiento"}
           </Button>
         </form>
       </DialogContent>

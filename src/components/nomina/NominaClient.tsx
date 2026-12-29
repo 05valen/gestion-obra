@@ -27,7 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Download, Plus, ChevronDown, ChevronRight, Banknote } from "lucide-react";
+import { Download, Pencil, Plus, ChevronDown, ChevronRight, Banknote, Trash2 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { COP, formatFecha } from "@/lib/format";
@@ -156,11 +156,13 @@ function PagoFormDialog({
   personalId,
   obraId,
   nombre,
+  pago,
   onSuccess,
 }: {
   personalId: string;
   obraId: string;
   nombre: string;
+  pago?: NominaPago;
   onSuccess: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -169,13 +171,30 @@ function PagoFormDialog({
 
   const form = useForm<PagoFormInput, unknown, PagoFormOutput>({ resolver: zodResolver(pagoSchema) });
 
+  function abrir(v: boolean) {
+    setOpen(v);
+    if (v) {
+      form.reset(pago ? {
+        fecha_pago: pago.fecha_pago ?? "",
+        monto: pago.monto,
+        trabajo_realizado: pago.trabajo_realizado ?? "",
+        periodo_desde: pago.periodo_desde ?? "",
+        periodo_hasta: pago.periodo_hasta ?? "",
+      } : {});
+    }
+  }
+
   async function onSubmit(data: PagoFormOutput) {
     setLoading(true);
-    await supabase.from("nomina_pagos").insert({
-      personal_id: personalId,
-      obra_id: obraId,
-      ...data,
-    });
+    if (pago) {
+      await supabase.from("nomina_pagos").update(data).eq("id", pago.id);
+    } else {
+      await supabase.from("nomina_pagos").insert({
+        personal_id: personalId,
+        obra_id: obraId,
+        ...data,
+      });
+    }
     setLoading(false);
     setOpen(false);
     form.reset();
@@ -183,15 +202,18 @@ function PagoFormDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={abrir}>
       <DialogTrigger
-        render={<Button size="sm" variant="outline" className="border-zinc-700 text-zinc-300 hover:bg-zinc-800" />}
+        render={pago
+          ? <button className="text-zinc-600 hover:text-yellow-400 transition-colors" title="Editar pago" />
+          : <Button size="sm" variant="outline" className="border-zinc-700 text-zinc-300 hover:bg-zinc-800" />
+        }
       >
-        <Plus size={14} className="mr-1" /> Registrar pago
+        {pago ? <Pencil size={13} /> : <><Plus size={14} className="mr-1" /> Registrar pago</>}
       </DialogTrigger>
       <DialogContent className="bg-zinc-900 border-zinc-700 text-white">
         <DialogHeader>
-          <DialogTitle>Pago a {nombre}</DialogTitle>
+          <DialogTitle>{pago ? "Editar pago" : `Pago a ${nombre}`}</DialogTitle>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
           <div className="grid grid-cols-2 gap-4">
@@ -233,7 +255,7 @@ function PagoFormDialog({
             </div>
           </div>
           <Button type="submit" disabled={loading} className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">
-            {loading ? "Guardando..." : "Guardar pago"}
+            {loading ? "Guardando..." : pago ? "Guardar cambios" : "Guardar pago"}
           </Button>
         </form>
       </DialogContent>
@@ -243,6 +265,14 @@ function PagoFormDialog({
 
 function TrabajadorRow({ estado, onRefresh }: { estado: NominaEstado; onRefresh: () => void }) {
   const [expanded, setExpanded] = useState(false);
+  const supabase = createClient();
+
+  async function eliminarPago(p: NominaPago) {
+    if (!confirm(`¿Eliminar el pago de ${COP(p.monto)} del ${formatFecha(p.fecha_pago)}?`)) return;
+    const { error } = await supabase.from("nomina_pagos").delete().eq("id", p.id);
+    if (error) return;
+    onRefresh();
+  }
   const porcentaje = estado.presupuesto_inicial
     ? Math.min((estado.total_pagado / estado.presupuesto_inicial) * 100, 100)
     : 0;
@@ -302,6 +332,7 @@ function TrabajadorRow({ estado, onRefresh }: { estado: NominaEstado; onRefresh:
                       <th className="text-left pb-2 font-normal">Trabajo realizado</th>
                       <th className="text-left pb-2 font-normal">Periodo</th>
                       <th className="text-right pb-2 font-normal">Monto</th>
+                      <th className="w-16 pb-2" />
                     </tr>
                   </thead>
                   <tbody>
@@ -315,6 +346,20 @@ function TrabajadorRow({ estado, onRefresh }: { estado: NominaEstado; onRefresh:
                             : "—"}
                         </td>
                         <td className="py-2 text-green-400 text-right font-medium">{COP(p.monto)}</td>
+                        <td className="py-2">
+                          <div className="flex items-center justify-end gap-3">
+                            <PagoFormDialog
+                              personalId={estado.id}
+                              obraId={estado.obra_id ?? ""}
+                              nombre={estado.nombre}
+                              pago={p}
+                              onSuccess={onRefresh}
+                            />
+                            <button onClick={() => eliminarPago(p)} className="text-zinc-600 hover:text-red-400 transition-colors">
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

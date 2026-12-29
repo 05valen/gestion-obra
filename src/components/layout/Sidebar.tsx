@@ -11,6 +11,8 @@ import {
   Banknote,
   Camera,
   Home,
+  HandCoins,
+  Landmark,
   HardHat,
   LogOut,
 } from "lucide-react";
@@ -26,6 +28,8 @@ const navItems = [
   { href: "/nomina", label: "Nómina", icon: Banknote },
   { href: "/avance", label: "Avance de Obra", icon: Camera },
   { href: "/hogar", label: "Hogar", icon: Home },
+  { href: "/deudas", label: "Deudas", icon: HandCoins },
+  { href: "/creditos", label: "Créditos", icon: Landmark },
 ];
 
 export default function Sidebar() {

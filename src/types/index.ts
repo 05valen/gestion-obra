@@ -15,10 +15,16 @@ export type GastoHogar = Tables["gastos_hogar"]["Row"];
 export type GastoRecurrente = Tables["gastos_recurrentes"]["Row"];
 export type PresupuestoHogar = Tables["presupuestos_hogar"]["Row"];
 export type PagoProveedor = Tables["pagos_proveedor"]["Row"];
+export type Deuda = Tables["deudas"]["Row"];
+export type AbonoDeuda = Tables["abonos_deuda"]["Row"];
+export type Credito = Tables["creditos"]["Row"];
+export type PagoCredito = Tables["pagos_credito"]["Row"];
 
 export type ResumenObra = Views["v_resumen_obra"]["Row"];
 export type ProveedorSaldo = Views["v_proveedor_saldos"]["Row"];
 export type PersonalSaldo = Views["v_personal_saldos"]["Row"];
+export type DeudaSaldo = Views["v_deudas_saldos"]["Row"];
+export type CreditoResumen = Views["v_creditos_resumen"]["Row"];
 
 export type Material = Tables["materiales"]["Row"] & {
   proveedores?: Pick<Proveedor, "nombre"> | null;
