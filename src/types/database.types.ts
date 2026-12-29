@@ -266,6 +266,7 @@ export type Database = {
           id: string
           metodo_pago: string
           monto: number
+          pagado_por: string
           recurrente_id: string | null
           user_id: string
         }
@@ -278,6 +279,7 @@ export type Database = {
           id?: string
           metodo_pago?: string
           monto: number
+          pagado_por?: string
           recurrente_id?: string | null
           user_id?: string
         }
@@ -290,6 +292,7 @@ export type Database = {
           id?: string
           metodo_pago?: string
           monto?: number
+          pagado_por?: string
           recurrente_id?: string | null
           user_id?: string
         }

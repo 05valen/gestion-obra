@@ -10,8 +10,8 @@ import {
 } from "@/types";
 import {
   categoriaHogarEnum, categoriaHogarLabel, gastoHogarSchema, ingresoSchema,
-  metodoPagoEnum, metodoPagoLabel, parseForInsert, presupuestoHogarSchema,
-  recurrenteSchema, transferenciaSchema,
+  metodoPagoEnum, metodoPagoLabel, pagadorHogarEnum, parseForInsert,
+  presupuestoHogarSchema, recurrenteSchema, transferenciaSchema,
 } from "@/lib/schemas";
 import { COP, formatFecha, hoyLocal, mesActual, toCSV } from "@/lib/format";
 import { MesSelector, mesKey, mesLabel, mesesDe } from "@/components/MesSelector";
@@ -60,6 +60,7 @@ export default function HogarClient({
   const [transferencias, setTransferencias] = useState<Transferencia[]>(initialTransferencias);
   const [presupuestos, setPresupuestos] = useState<PresupuestoHogar[]>(initialPresupuestos);
   const [mesGastos, setMesGastos] = useState(mesKey());
+  const [pagadorFiltro, setPagadorFiltro] = useState("");
   const supabase = createClient();
   const { anio, mes } = mesActual();
 
@@ -91,8 +92,14 @@ export default function HogarClient({
   const gastosMes = gastos.filter((g) => esDelMes(g.fecha));
   const consumoMes = gastosMes.reduce((s, g) => s + g.monto, 0);
   const mesesGastos = mesesDe(gastos.map((g) => g.fecha));
-  const gastosFiltrados = mesGastos ? gastos.filter((g) => mesKey(g.fecha) === mesGastos) : gastos;
-  const totalFiltrado = gastosFiltrados.reduce((s, g) => s + g.monto, 0);
+  // La liquidación a medias se calcula sobre el mes completo (sin filtro de persona)
+  const gastosDelMes = mesGastos ? gastos.filter((g) => mesKey(g.fecha) === mesGastos) : gastos;
+  const gastosFiltrados = pagadorFiltro ? gastosDelMes.filter((g) => g.pagado_por === pagadorFiltro) : gastosDelMes;
+  const totalMes = gastosDelMes.reduce((s, g) => s + g.monto, 0);
+  const pagoVal = gastosDelMes.filter((g) => g.pagado_por === "Valentina").reduce((s, g) => s + g.monto, 0);
+  const pagoDan = gastosDelMes.filter((g) => g.pagado_por === "Daniel").reduce((s, g) => s + g.monto, 0);
+  // Positivo: Daniel debe a Valentina. Negativo: Valentina debe a Daniel.
+  const saldoMedias = totalMes / 2 - pagoDan;
   const tope = presupuestos.find((p) => p.anio === anio && p.mes === mes && p.categoria === null);
   const pctTope = tope ? Math.min((consumoMes / tope.monto) * 100, 100) : 0;
 
@@ -181,12 +188,21 @@ export default function HogarClient({
               </div>
               <div className="flex gap-2">
                 <MesSelector meses={mesesGastos} value={mesGastos} onChange={setMesGastos} />
+                <select
+                  value={pagadorFiltro}
+                  onChange={(e) => setPagadorFiltro(e.target.value)}
+                  className="bg-zinc-800 border border-zinc-700 text-zinc-300 text-sm rounded-md px-2 h-9"
+                >
+                  <option value="">Los dos</option>
+                  <option value="Valentina">Valentina</option>
+                  <option value="Daniel">Daniel</option>
+                </select>
                 <Button variant="outline" size="sm" disabled={gastosFiltrados.length === 0}
                   className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
                   onClick={() =>
                     toCSV(
-                      ["Fecha", "Descripción", "Categoría", "Método", "Monto"],
-                      gastosFiltrados.map((g) => [g.fecha, g.descripcion, categoriaHogarLabel[g.categoria], metodoPagoLabel[g.metodo_pago], g.monto]),
+                      ["Fecha", "Descripción", "Categoría", "Método", "Pagó", "Monto"],
+                      gastosFiltrados.map((g) => [g.fecha, g.descripcion, categoriaHogarLabel[g.categoria], metodoPagoLabel[g.metodo_pago], g.pagado_por, g.monto]),
                       `gastos-hogar-${mesGastos || hoyLocal()}.csv`
                     )
                   }
@@ -196,15 +212,24 @@ export default function HogarClient({
                 <GastoHogarDialog key="nuevo" onSaved={cargar} />
               </div>
             </CardHeader>
-            {gastosFiltrados.length > 0 && (
+            {gastosDelMes.length > 0 && (
               <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-6 py-3 border-t border-zinc-800 text-sm">
                 <span className="text-zinc-400">
                   Total{mesGastos ? ` ${mesLabel(mesGastos)}` : ""}:{" "}
-                  <span className="text-white font-semibold">{COP(totalFiltrado)}</span>
+                  <span className="text-white font-semibold">{COP(totalMes)}</span>
                 </span>
                 <span className="text-zinc-400">
-                  ÷ 2 → te debe tu hermano:{" "}
-                  <span className="text-yellow-400 font-semibold">{COP(totalFiltrado / 2)}</span>
+                  Pagaste: <span className="text-zinc-200">{COP(pagoVal)}</span>
+                </span>
+                <span className="text-zinc-400">
+                  Pagó Daniel: <span className="text-zinc-200">{COP(pagoDan)}</span>
+                </span>
+                <span className="text-zinc-400">
+                  {Math.abs(saldoMedias) < 1
+                    ? "A paz y salvo"
+                    : saldoMedias > 0
+                      ? <>Daniel me debe: <span className="text-yellow-400 font-semibold">{COP(saldoMedias)}</span></>
+                      : <>Le debes a Daniel: <span className="text-blue-400 font-semibold">{COP(-saldoMedias)}</span></>}
                 </span>
               </div>
             )}
@@ -222,7 +247,9 @@ export default function HogarClient({
                         <TableHead className="text-zinc-400">Descripción</TableHead>
                         <TableHead className="text-zinc-400">Categoría</TableHead>
                         <TableHead className="text-zinc-400">Método</TableHead>
+                        <TableHead className="text-zinc-400">Pagó</TableHead>
                         <TableHead className="text-zinc-400">Monto</TableHead>
+                        <TableHead className="text-zinc-400">Daniel debe</TableHead>
                         <TableHead className="sticky right-0 bg-zinc-900" />
                       </TableRow>
                     </TableHeader>
@@ -233,7 +260,15 @@ export default function HogarClient({
                           <TableCell className="text-white font-medium max-w-xs">{g.descripcion}</TableCell>
                           <TableCell className="text-zinc-400">{categoriaHogarLabel[g.categoria] ?? g.categoria}</TableCell>
                           <TableCell className="text-zinc-500">{metodoPagoLabel[g.metodo_pago] ?? g.metodo_pago}</TableCell>
+                          <TableCell>
+                            <Badge className={g.pagado_por === "Daniel" ? "bg-purple-800 text-white" : "bg-zinc-700 text-white"}>
+                              {g.pagado_por}
+                            </Badge>
+                          </TableCell>
                           <TableCell className="text-blue-400 font-medium">{COP(g.monto)}</TableCell>
+                          <TableCell className="text-yellow-400 font-medium">
+                            {g.pagado_por === "Valentina" ? COP(g.monto / 2) : "—"}
+                          </TableCell>
                           <TableCell className="sticky right-0 bg-zinc-900">
                             <div className="flex items-center gap-3">
                               <GastoHogarDialog gasto={g} onSaved={cargar} />
@@ -447,7 +482,8 @@ function GastoHogarDialog({ onSaved, gasto }: { onSaved: () => void; gasto?: Gas
         monto: gasto.monto,
         fecha: gasto.fecha,
         metodo_pago: gasto.metodo_pago as z.infer<typeof metodoPagoEnum>,
-      } : { fecha: hoyLocal() });
+        pagado_por: gasto.pagado_por as z.infer<typeof pagadorHogarEnum>,
+      } : { fecha: hoyLocal(), pagado_por: "Valentina" });
     }
   }
 
@@ -533,6 +569,18 @@ function GastoHogarDialog({ onSaved, gasto }: { onSaved: () => void; gasto?: Gas
               <Input type="date" {...form.register("fecha")}
                 className="bg-zinc-800 border-zinc-700 text-white" />
             </div>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-zinc-300">¿Quién pagó?</Label>
+            <Select value={useWatch({ control: form.control, name: "pagado_por" }) || null} onValueChange={(v) => form.setValue("pagado_por", v as z.infer<typeof pagadorHogarEnum>)}>
+              <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white">
+                <SelectValue placeholder="Seleccionar..." />
+              </SelectTrigger>
+              <SelectContent className="bg-zinc-800 border-zinc-700 text-white">
+                <SelectItem value="Valentina">Valentina</SelectItem>
+                <SelectItem value="Daniel">Daniel</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <Button type="submit" disabled={saving}
             className="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-semibold">

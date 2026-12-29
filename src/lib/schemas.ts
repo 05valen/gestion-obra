@@ -58,12 +58,15 @@ export const categoriaAdminLabel: Record<string, string> = {
   otro: "Otro",
 };
 
+export const pagadorHogarEnum = z.enum(["Valentina", "Daniel"]);
+
 export const gastoHogarSchema = z.object({
   descripcion: z.string().min(2, "Describe el gasto"),
   categoria: categoriaHogarEnum,
   monto: z.coerce.number().positive("Debe ser mayor a 0"),
   fecha: z.string().min(1, "Requerido"),
   metodo_pago: metodoPagoEnum,
+  pagado_por: pagadorHogarEnum.optional(),
   recurrente_id: z.string().uuid().nullable().optional(),
   comprobante_url: z.string().nullable().optional(),
 });

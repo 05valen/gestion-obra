@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
-import { categoriaHogarEnum, categoriaHogarLabel, metodoPagoEnum, metodoPagoLabel, parseForInsert } from "@/lib/schemas";
+import { categoriaHogarEnum, categoriaHogarLabel, metodoPagoEnum, metodoPagoLabel, pagadorHogarEnum, parseForInsert } from "@/lib/schemas";
 import { gastoHogarSchema } from "@/lib/schemas";
 import { hoyLocal } from "@/lib/format";
 import { uploadDocumento } from "@/lib/storage";
@@ -25,6 +25,7 @@ const quickSchema = z.object({
   monto: z.coerce.number().positive("Debe ser mayor a 0"),
   categoria: categoriaHogarEnum,
   metodo_pago: metodoPagoEnum,
+  pagado_por: pagadorHogarEnum,
   descripcion: z.string().optional(),
   fecha: z.string().optional(),
 });
@@ -38,7 +39,10 @@ export default function QuickGastoDialog({ onSaved }: { onSaved?: () => void }) 
   const fileRef = useRef<HTMLInputElement>(null);
   const supabase = createClient();
 
-  const form = useForm<QuickInput, unknown, QuickOutput>({ resolver: zodResolver(quickSchema) });
+  const form = useForm<QuickInput, unknown, QuickOutput>({
+    resolver: zodResolver(quickSchema),
+    defaultValues: { pagado_por: "Valentina" },
+  });
 
   async function onSubmit(data: QuickOutput) {
     setLoading(true);
@@ -111,21 +115,35 @@ export default function QuickGastoDialog({ onSaved }: { onSaved?: () => void }) 
             )}
           </div>
 
-          <div className="space-y-1">
-            <Label className="text-zinc-300">Método de pago</Label>
-            <Select onValueChange={(v) => form.setValue("metodo_pago", v as z.infer<typeof metodoPagoEnum>)}>
-              <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white h-11">
-                <SelectValue placeholder="Seleccionar..." />
-              </SelectTrigger>
-              <SelectContent className="bg-zinc-800 border-zinc-700 text-white">
-                {Object.entries(metodoPagoLabel).map(([k, l]) => (
-                  <SelectItem key={k} value={k}>{l}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {form.formState.errors.metodo_pago && (
-              <p className="text-red-400 text-xs">{form.formState.errors.metodo_pago.message}</p>
-            )}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-zinc-300">Método de pago</Label>
+              <Select onValueChange={(v) => form.setValue("metodo_pago", v as z.infer<typeof metodoPagoEnum>)}>
+                <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white h-11">
+                  <SelectValue placeholder="Seleccionar..." />
+                </SelectTrigger>
+                <SelectContent className="bg-zinc-800 border-zinc-700 text-white">
+                  {Object.entries(metodoPagoLabel).map(([k, l]) => (
+                    <SelectItem key={k} value={k}>{l}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {form.formState.errors.metodo_pago && (
+                <p className="text-red-400 text-xs">{form.formState.errors.metodo_pago.message}</p>
+              )}
+            </div>
+            <div className="space-y-1">
+              <Label className="text-zinc-300">¿Quién pagó?</Label>
+              <Select defaultValue="Valentina" onValueChange={(v) => form.setValue("pagado_por", v as z.infer<typeof pagadorHogarEnum>)}>
+                <SelectTrigger className="bg-zinc-800 border-zinc-700 text-white h-11">
+                  <SelectValue placeholder="Seleccionar..." />
+                </SelectTrigger>
+                <SelectContent className="bg-zinc-800 border-zinc-700 text-white">
+                  <SelectItem value="Valentina">Valentina</SelectItem>
+                  <SelectItem value="Daniel">Daniel</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
