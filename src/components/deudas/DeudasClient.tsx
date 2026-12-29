@@ -21,8 +21,10 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
 import {
-  ChevronDown, ChevronRight, HandCoins, Pencil, Plus, Trash2,
+  ChevronDown, ChevronRight, Download, HandCoins, Pencil, Plus, Trash2,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 
 type Props = {
   initialDeudas: DeudaSaldo[];
@@ -41,6 +43,130 @@ type DeudaData = {
   total_abonado: number;
   saldo_pendiente: number;
 };
+
+const direccionTexto = (d: DeudaData) =>
+  d.tipo === "le_debo" ? `Yo le debo a ${d.persona}` : `${d.persona} me debe a mí`;
+
+/** Extracto de una deuda: cuánto se debe y los abonos hechos */
+function extractoDeudaPDF(d: DeudaData, abonos: AbonoDeuda[]) {
+  const doc = new jsPDF();
+  const fecha = new Date().toLocaleDateString("es-CO");
+  const abonado = d.total_abonado;
+  const saldo = Math.max(0, d.saldo_pendiente);
+
+  doc.setFontSize(16);
+  doc.setTextColor(30, 30, 30);
+  doc.text("EXTRACTO DE DEUDA", 14, 18);
+  doc.setFontSize(9);
+  doc.setTextColor(120, 120, 120);
+  doc.text(`Generado: ${fecha}`, 14, 25);
+
+  autoTable(doc, {
+    startY: 32,
+    head: [["Concepto", "Detalle"]],
+    body: [
+      ["Dirección", direccionTexto(d)],
+      ["Descripción", d.descripcion],
+      ["Fecha", formatFecha(d.fecha)],
+      ["Monto original", COP(d.monto)],
+    ],
+    theme: "grid",
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+    columnStyles: { 0: { fontStyle: "bold", cellWidth: 45 } },
+    margin: { left: 14, right: 14 },
+  });
+
+  autoTable(doc, {
+    startY: (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
+    head: [["#", "Fecha", "Nota", "Abono"]],
+    body: abonos.length === 0
+      ? [["—", "—", "Sin abonos registrados", COP(0)]]
+      : abonos.map((a, i) => [String(i + 1), formatFecha(a.fecha), a.nota ?? "—", COP(a.monto)]),
+    foot: [
+      ["", "", "TOTAL ABONADO", COP(abonado)],
+      ["", "", "SALDO PENDIENTE", COP(saldo)],
+    ],
+    theme: "striped",
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+    footStyles: { fillColor: [245, 245, 245], textColor: 30, fontStyle: "bold" },
+    columnStyles: { 3: { halign: "right" } },
+    margin: { left: 14, right: 14 },
+  });
+
+  doc.setFontSize(8);
+  doc.setTextColor(150, 150, 150);
+  doc.text("Documento generado por Gestión de Obra", 14, 290);
+  doc.save(`extracto-deuda-${d.persona.toLowerCase().replace(/\s+/g, "-")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
+/** Extracto consolidado de una dirección (ej: todo lo que le debo a papá) */
+function extractoConsolidadoPDF(tipo: "me_deben" | "le_debo", deudas: DeudaData[], abonos: AbonoDeuda[]) {
+  const doc = new jsPDF();
+  const fecha = new Date().toLocaleDateString("es-CO");
+  const lista = deudas.filter((d) => d.tipo === tipo);
+  const titulo = tipo === "le_debo" ? "DEUDAS QUE DEBO" : "DEUDAS QUE ME DEBEN";
+
+  doc.setFontSize(16);
+  doc.setTextColor(30, 30, 30);
+  doc.text(`EXTRACTO — ${titulo}`, 14, 18);
+  doc.setFontSize(9);
+  doc.setTextColor(120, 120, 120);
+  doc.text(`Generado: ${fecha}`, 14, 25);
+
+  autoTable(doc, {
+    startY: 32,
+    head: [["Descripción", "Persona", "Fecha", "Monto", "Abonado", "Saldo"]],
+    body: lista.map((d) => [
+      d.descripcion,
+      d.persona,
+      formatFecha(d.fecha),
+      COP(d.monto),
+      COP(d.total_abonado),
+      COP(Math.max(0, d.saldo_pendiente)),
+    ]),
+    foot: [[
+      "TOTALES", "", "",
+      COP(lista.reduce((s, d) => s + d.monto, 0)),
+      COP(lista.reduce((s, d) => s + d.total_abonado, 0)),
+      COP(lista.reduce((s, d) => s + Math.max(0, d.saldo_pendiente), 0)),
+    ]],
+    theme: "striped",
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+    footStyles: { fillColor: [245, 245, 245], textColor: 30, fontStyle: "bold" },
+    columnStyles: { 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" } },
+    margin: { left: 14, right: 14 },
+  });
+
+  // Detalle de abonos por deuda
+  for (const d of lista) {
+    const sus = abonos.filter((a) => a.deuda_id === d.id);
+    if (sus.length === 0) continue;
+    doc.addPage();
+    doc.setFontSize(12);
+    doc.setTextColor(30, 30, 30);
+    doc.text(`Abonos — ${d.descripcion}`, 14, 18);
+    doc.setFontSize(9);
+    doc.setTextColor(120, 120, 120);
+    doc.text(`${direccionTexto(d)} · Monto: ${COP(d.monto)} · Saldo: ${COP(Math.max(0, d.saldo_pendiente))}`, 14, 25);
+    autoTable(doc, {
+      startY: 30,
+      head: [["#", "Fecha", "Nota", "Abono"]],
+      body: sus.map((a, i) => [String(i + 1), formatFecha(a.fecha), a.nota ?? "—", COP(a.monto)]),
+      foot: [["", "", "TOTAL ABONADO", COP(d.total_abonado)]],
+      theme: "striped",
+      styles: { fontSize: 9 },
+      headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+      footStyles: { fillColor: [245, 245, 245], textColor: 30, fontStyle: "bold" },
+      columnStyles: { 3: { halign: "right" } },
+      margin: { left: 14, right: 14 },
+    });
+  }
+
+  doc.save(`extracto-deudas-${tipo}-${new Date().toISOString().slice(0, 10)}.pdf`);
+}
 
 const normDeuda = (d: DeudaSaldo): DeudaData => ({
   id: d.id ?? "",
@@ -129,7 +255,14 @@ export default function DeudasClient({ initialDeudas, initialAbonos }: Props) {
               </Card>
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline" size="sm" disabled={lista.length === 0}
+                className="border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+                onClick={() => extractoConsolidadoPDF(tipo, deudas, abonos)}
+              >
+                <Download size={14} className="mr-1" /> Extracto PDF
+              </Button>
               <DeudaDialog tipo={tipo} onSaved={cargar} />
             </div>
 
@@ -192,6 +325,9 @@ function DeudaCard({
             </div>
           </button>
           <div className="flex items-center gap-3 shrink-0">
+            <button onClick={() => extractoDeudaPDF(d, abonos)} className="text-zinc-600 hover:text-yellow-400 transition-colors" title="Extracto PDF">
+              <Download size={15} />
+            </button>
             {!pagada && <AbonoDialog deuda={d} onSaved={onRefresh} />}
             <DeudaDialog deuda={d} onSaved={onRefresh} />
             <button onClick={() => onEliminar("deudas", d.id, d.descripcion)} className="text-zinc-600 hover:text-red-400 transition-colors">

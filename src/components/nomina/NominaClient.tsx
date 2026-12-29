@@ -152,6 +152,58 @@ function downloadPDF(estados: NominaEstado[]) {
   doc.save(`nomina-${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
+/** Estado de cuenta individual del trabajador — para entregarle */
+function pdfTrabajador(e: NominaEstado) {
+  const doc = new jsPDF();
+  const fecha = new Date().toLocaleDateString("es-CO");
+
+  doc.setFontSize(16);
+  doc.setTextColor(30, 30, 30);
+  doc.text("ESTADO DE CUENTA — PAGO DE NÓMINA", 14, 18);
+  doc.setFontSize(9);
+  doc.setTextColor(120, 120, 120);
+  doc.text(`Generado: ${fecha}`, 14, 25);
+
+  autoTable(doc, {
+    startY: 32,
+    head: [["Trabajador", "Rol", "Presupuesto", "Total pagado", "Saldo"]],
+    body: [[
+      e.nombre,
+      (e.rol ?? "").replace("_", " "),
+      COP(e.presupuesto_inicial ?? 0),
+      COP(e.total_pagado),
+      COP(e.saldo_pendiente),
+    ]],
+    theme: "grid",
+    styles: { fontSize: 9 },
+    headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+    columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" } },
+    margin: { left: 14, right: 14 },
+  });
+
+  autoTable(doc, {
+    startY: (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8,
+    head: [["Fecha", "Trabajo realizado", "Periodo", "Monto"]],
+    body: e.pagos.length === 0
+      ? [["—", "Sin pagos registrados", "—", COP(0)]]
+      : e.pagos.map((p) => [
+          formatFecha(p.fecha_pago),
+          p.trabajo_realizado ?? "—",
+          p.periodo_desde && p.periodo_hasta ? `${p.periodo_desde} → ${p.periodo_hasta}` : "—",
+          COP(p.monto),
+        ]),
+    foot: [["", "", "TOTAL PAGADO", COP(e.total_pagado)]],
+    theme: "striped",
+    styles: { fontSize: 8 },
+    headStyles: { fillColor: [39, 39, 42], textColor: 255 },
+    footStyles: { fillColor: [245, 245, 245], textColor: 30, fontStyle: "bold" },
+    columnStyles: { 3: { halign: "right" } },
+    margin: { left: 14, right: 14 },
+  });
+
+  doc.save(`nomina-${e.nombre.toLowerCase().replace(/\s+/g, "-")}-${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
 function PagoFormDialog({
   personalId,
   obraId,
@@ -295,12 +347,21 @@ function TrabajadorRow({ estado, onRefresh }: { estado: NominaEstado; onRefresh:
         </TableCell>
         <TableCell>{estadoBadge(estado)}</TableCell>
         <TableCell onClick={(e) => e.stopPropagation()}>
-          <PagoFormDialog
-            personalId={estado.id}
-            obraId={estado.obra_id ?? ""}
-            nombre={estado.nombre}
-            onSuccess={onRefresh}
-          />
+          <div className="flex items-center justify-end gap-3">
+            <button
+              onClick={() => pdfTrabajador(estado)}
+              className="text-zinc-600 hover:text-yellow-400 transition-colors"
+              title="Descargar estado de cuenta"
+            >
+              <Download size={15} />
+            </button>
+            <PagoFormDialog
+              personalId={estado.id}
+              obraId={estado.obra_id ?? ""}
+              nombre={estado.nombre}
+              onSuccess={onRefresh}
+            />
+          </div>
         </TableCell>
       </TableRow>
 
